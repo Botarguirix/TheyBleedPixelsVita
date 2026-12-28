@@ -8,7 +8,17 @@ static unsigned long long calls, verts;
 #define I(n) ((GLint)ARG(c, n))
 #define F(n) argf(c, n)
 #define P(n) PTR(ARG(c, n))
-#define GL(name, nargs, ...) API(g_##name) { calls++; name##_(__VA_ARGS__); check(#name, c); ret_stdcall(c, 0, nargs); }
+/* TBP_GLDUMP=n or a-b: writes every GL call of frame n to gldump.txt */
+static void dump(const char *name, int n, Cpu *c) {
+    static FILE *f; static long long at = -2, last;
+    if (at == -2) { const char *e = getenv("TBP_GLDUMP"); at = e ? atoll(e) : -1; last = e && strchr(e, '-') ? atoll(strchr(e, '-') + 1) : at; }
+    if (at < 0 || (long long)frame_count < at || (long long)frame_count > last) return;
+    if (!f) f = fopen("gldump.txt", "w");
+    fprintf(f, "%s", name);
+    for (int k = 0; k < n; k++) { uint32_t v = ARG(c, k); float g; memcpy(&g, &v, 4); if (g > 1e-6f && g < 1e7f) fprintf(f, " %g", g); else if (g < -1e-6f && g > -1e7f) fprintf(f, " %g", g); else fprintf(f, " %x", v); }
+    fputc('\n', f); if (n == 0) fflush(f);
+}
+#define GL(name, nargs, ...) API(g_##name) { calls++; dump(#name, nargs, c); name##_(__VA_ARGS__); check(#name, c); ret_stdcall(c, 0, nargs); }
 #define GLR(name, nargs, ...) API(g_##name) { calls++; uint32_t r = (uint32_t)name##_(__VA_ARGS__); ret_stdcall(c, r, nargs); }
 #define T(name, ret, ...) typedef ret (APIENTRY *name##_t)(__VA_ARGS__); static name##_t name##_;
 typedef GLint i; typedef GLfloat f; typedef void *p;
@@ -66,16 +76,20 @@ GL(TexEnvf, 3, I(0), I(1), F(2)) GL(TexParameterf, 3, I(0), I(1), F(2)) GL(TexPa
 GL(TexSubImage2D, 9, I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(7), P(8)) GL(Translatef, 3, F(0), F(1), F(2)) GL(Uniform1f, 2, I(0), F(1))
 GL(Uniform1i, 2, I(0), I(1)) GL(UseProgram, 1, I(0)) GL(ValidateProgram, 1, I(0)) GL(Vertex3f, 3, F(0), F(1), F(2))
 GL(VertexPointer, 4, I(0), I(1), I(2), P(3)) GL(Viewport, 4, I(0), I(1), I(2), I(3)) GL(GetTexParameteriv, 3, I(0), I(1), P(2))
-API(g_Vertex2f) { calls++; verts++; Vertex2f_(F(0), F(1)); ret_stdcall(c, 0, 2); }
+API(g_Vertex2f) { dump("Vertex2f", 2, c); calls++; verts++; Vertex2f_(F(0), F(1)); ret_stdcall(c, 0, 2); }
 API(g_GetError) { GLint e = GetError_(); static int n; if (e && n++ < 20) trace("# GL error %x in frame %llu", e, frame_count); ret_stdcall(c, (uint32_t)e, 0); }
 API(g_GetString) { static uint32_t s[4]; unsigned k = ARG(c, 0) & 3; if (!s[k]) s[k] = guest_strdup(GetString_(I(0)) ? GetString_(I(0)) : ""); ret_stdcall(c, s[k], 1); }
-API(g_TexImage2D) {
-    trace("texture %dx%d internal %x format %x type %x%s", I(3), I(4), I(2), I(6), I(7), ARG(c, 8) ? "" : " (empty)");
+API(g_TexImage2D) { dump("TexImage2D", 9, c);
+    uint32_t sum = 0;
+    if (getenv("TBP_HASH") && ARG(c, 8) && I(7) == GL_UNSIGNED_BYTE && I(6) == GL_RGBA)
+        for (uint32_t k = 0, n = ARG(c, 3) * ARG(c, 4); k < n; k++) sum = sum * 31 + rd32(ARG(c, 8) + 4 * k);
+    trace("texture %dx%d internal %x format %x type %x sum %08x%s", I(3), I(4), I(2), I(6), I(7), sum, ARG(c, 8) ? "" : " (empty)");
     TexImage2D_(I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(7), P(8)); ret_stdcall(c, 0, 9);
 }
 API(g_ShaderSource) {
     GLint n = I(1); const char **s = malloc(sizeof *s * (size_t)(n + 1));
     for (GLint k = 0; k < n; k++) s[k] = STR(rd32(ARG(c, 2) + 4 * (uint32_t)k));
+    if (getenv("TBP_GLDUMP")) { char nm[40]; snprintf(nm, 40, "shader%d.glsl", I(0)); FILE *f = fopen(nm, "w"); for (GLint k = 0; k < n; k++) fputs(s[k], f); fclose(f); }
     ShaderSource_(I(0), n, (void *)s, P(3)); free(s); ret_stdcall(c, 0, 4);
 }
 #define A(n) {"gl" #n, g_##n}
@@ -103,6 +117,12 @@ static void resolve(void) {
     L(Uniform1i) L(UseProgram) L(ValidateProgram) L(Vertex2f) L(Vertex3f) L(VertexPointer) L(Viewport) L(GetTexParameteriv) L(ReadPixels)
 }
 void gl_init(void) {}
-void gl_context_created(void) { resolve(); }
-void gl_frame_stats(char *out, size_t n) { snprintf(out, n, "%llu GL calls, %llu vertices", calls, verts); calls = verts = 0; }
-void gl_read(int w, int h, void *px) { ReadPixels_(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px); }
+int gl_direct(void) { const char *e = getenv("TBP_GL"); return e && !strcmp(e, "direct"); }
+void gl_context_created(void) { resolve(); if (!gl_direct()) batch_init(); }
+void gl_frame_stats(char *out, size_t n) { if (!gl_direct()) { batch_flush(); batch_frame_stats(out, n); return; } snprintf(out, n, "%llu GL calls, %llu vertices", calls, verts); calls = verts = 0; }
+void gl_read(int w, int h, void *px) {
+    while (GetError_()) {}
+    memset(px, 0, (size_t)w * (size_t)h * 4); /* a failed read gives a black picture, not old memory */
+    ReadPixels_(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    GLint e = GetError_(); if (e) trace("# gl: capture of frame %llu failed, error %x", frame_count, e);
+}

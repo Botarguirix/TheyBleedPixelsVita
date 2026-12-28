@@ -79,6 +79,7 @@ int main(int argc, char **argv) {
     if (entry != 0x00498445u) { fprintf(stderr, "unsupported game build (entry %08x)\n", entry); return 2; }
     guest_register(t123_lifted, t123_lifted_count);
     crt_native_init();
+    image_native_init();
     gl_init();
     imports_init();
 #ifdef _WIN32

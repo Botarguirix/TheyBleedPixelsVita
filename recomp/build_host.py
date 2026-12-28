@@ -33,7 +33,7 @@ def build(jobs):
         messages = [m for m in pool.map(compile_one, tasks) if m]
     print("\n".join(messages))
     exe = OUT / "tbp_host.exe"
-    r = subprocess.run([str(BIN / "gcc.exe"), *[str(t[1]) for t in tasks], "-lSDL2", "-lfreetype", "-lm", "-lpthread",
+    r = subprocess.run([str(BIN / "gcc.exe"), *[str(t[1]) for t in tasks], "-lSDL2", "-lfreetype", "-lpng", "-lz", "-lm", "-lpthread",
                         "-o", str(exe)], env=ENV, capture_output=True, text=True)
     if r.returncode:
         raise SystemExit(r.stderr[-4000:])

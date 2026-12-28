@@ -54,9 +54,10 @@ void host_frame(Cpu *c) {
     const char *s = getenv("TBP_SHOTS");
     for (; s && *s; s = strchr(s, ',') ? strchr(s, ',') + 1 : "")
         if (strtoull(s, NULL, 10) == frame_count) {
-            SDL_Surface *f = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ABGR8888);
-            uint8_t *px = malloc(1280 * 720 * 4); gl_read(1280, 720, px);
-            for (int y = 0; y < 720; y++) memcpy((uint8_t *)f->pixels + y * f->pitch, px + (719 - y) * 1280 * 4, 1280 * 4);
+            extern int screen_w, screen_h; int w = screen_w, h = screen_h;
+            SDL_Surface *f = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ABGR8888);
+            uint8_t *px = malloc((size_t)(w * h * 4)); gl_read(w, h, px);
+            for (int y = 0; y < h; y++) memcpy((uint8_t *)f->pixels + y * f->pitch, px + (h - 1 - y) * w * 4, (size_t)w * 4);
             char n[64]; snprintf(n, sizeof n, "frame-%llu.bmp", frame_count); SDL_SaveBMP(f, n); SDL_FreeSurface(f); free(px);
         }
     const char *m = getenv("TBP_FRAMES");

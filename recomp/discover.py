@@ -14,11 +14,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXE = GAME_EXE
 sys.path.insert(0, str(ROOT))
 
 from recomp.analysis.discover import Discovery  # noqa: E402
 from recomp.analysis.image import GAME_EXE, Image  # noqa: E402
+
+EXE = GAME_EXE
 
 
 def ghidra_comparison(path: Path, functions: dict) -> dict:

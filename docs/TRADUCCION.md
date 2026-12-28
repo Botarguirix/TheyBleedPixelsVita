@@ -23,7 +23,9 @@ La carpeta del juego se cambia con la variable `TBP_GAME`. Solo se lee.
 | `recomp/analysis`, `recomp/lift`, `recomp/runtime` | Traductor de Touhou123Vita (MIT, ver `licencias/`) adaptado a este juego |
 | `recomp/host/kernel32.c`, `sdl.c`, `ttf.c`, `steam.c` | Lo que el juego pide a Windows, SDL, letras y Steam (sin Steam: partidas locales) |
 | `recomp/host/fmod.c` | Sonido: por ahora **mudo**, solo anota qué suena y cuándo |
-| `recomp/host/gl_pc.c` | Dibujo en PC, llamada por llamada |
+| `recomp/host/gl_batch.c` | **Dibujo propio**: junta los cuadrados sueltos del juego en pocos dibujos. El mismo código servirá en la Vita |
+| `recomp/host/gl_pc.c` | Dibujo original en PC, llamada por llamada (`TBP_GL=direct`), como referencia |
+| `recomp/host/image_native.c` | Abre los PNG con libpng en lugar del código del juego |
 | `recomp/host/debug_pc.c` | Teclas automáticas, capturas y reloj simulado de 1/60 s |
 | `recomp/host/oracle_pc.c` | Partida de referencia: el código **original** emulado sobre la misma capa |
 
@@ -31,9 +33,20 @@ La carpeta del juego se cambia con la variable `TBP_GAME`. Solo se lee.
 Programa y datos fijos 0x00400000–0x0257F000 (33 MiB); hilo 0x02580000; montón desde 0x02800000.
 
 ## Trampas
-- El juego abre `scr_03_selection.png` pidiendo 107 MiB de golpe (pico 411 MiB de montón con todas las cargas). **En la Vita no cabe**: hay que sustituir la apertura de imágenes por una propia.
-- El original dibuja pieza a pieza: ~6.000 llamadas por imagen en el tutorial. Es el trabajo principal de H2/H3.
+- El lector de PNG del juego llegaba a pedir 107 MiB de golpe para una imagen. Con el propio, el pico de memoria del juego baja de 411 a 89 MiB.
+- El original dibuja pieza a pieza: ~6.000 llamadas por imagen. La capa propia lo deja en unas 12.
+- El juego sube 41 imágenes a la tarjeta gráfica: 248 MiB sin comprimir. **En la Vita hay que comprimirlas** (unos 62 MiB en DXT5).
+- Dos imágenes (50×44 y tres lienzos de vídeo) se crean con memoria sin inicializar, también en el original: su contenido cambia entre partidas.
 - Las instrucciones MMX/SSE2 no se traducen. Solo se usan si el procesador dice tenerlas, y el nuestro responde que no.
 - El programa toma la hora del reloj para una clave interna: en las pruebas se fija la fecha.
 - Los vídeos (Theora) se descodifican con el código traducido: lento. En la Vita serán H.264.
-- `TBP_NOVIDEO=1` salta los vídeos (solo pruebas).
+- `TBP_NOVIDEO=1` salta los vídeos (solo pruebas). `TBP_RES=960x544` dibuja al tamaño de la Vita.
+- El juego cambia de índices de 16 a 32 bits en la sangre: la capa acepta los dos.
+
+## Comparar el dibujo
+```
+python recomp/levels.py 1 11             # cada capítulo con los dos dibujos, y los compara
+python recomp/levels.py 1 10 --novice    # lo mismo en dificultad fácil
+python recomp/compare.py <partidaA> <partidaB>
+```
+`playtest.py --unlocked` usa una partida inventada con todo abierto. En el progreso del juego: 0 = visto, 1 = nuevo, 2 = cerrado.

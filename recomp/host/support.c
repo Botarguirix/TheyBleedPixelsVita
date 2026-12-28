@@ -385,7 +385,7 @@ static void unimplemented(Cpu *c) {
 }
 
 static GuestFn lookup(const char *name) {
-    const ApiEntry *tables[] = {api_kernel32, api_sdl, api_ttf, api_fmod, api_steam, api_gl};
+    const ApiEntry *tables[] = {api_kernel32, api_sdl, api_ttf, api_fmod, api_steam, gl_direct() ? api_gl : api_gl_batch};
     for (unsigned t = 0; t < 6; t++)
         for (const ApiEntry *e = tables[t]; e->name; e++)
             if (!strcmp(e->name, name))

@@ -2,3 +2,4 @@
 004977d0  memcpy (CRT de MSVC)
 0049b7a0  memmove (CRT de MSVC)
 0049a910  memset (CRT de MSVC)
+00437cc0  LodePNG: abrir un PNG (image_native.c)
