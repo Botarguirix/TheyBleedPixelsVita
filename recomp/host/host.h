@@ -30,7 +30,7 @@ static inline void ret_cdecl64(Cpu *c, uint64_t v) { c->edx.d = (uint32_t)(v >> 
 
 #define API(name) static void name(Cpu *c)
 typedef struct { const char *name; GuestFn fn; } ApiEntry;
-extern const ApiEntry api_kernel32[], api_sdl[], api_ttf[], api_fmod[], api_steam[], api_gl[], api_gl_batch[];
+extern const ApiEntry api_kernel32[], api_sdl[], api_sdl_sys[], api_ttf[], api_fmod[], api_steam[], api_gl[], api_gl_batch[];
 int gl_direct(void);                 /* PC, TBP_GL=direct: every call goes to the driver, as the original */
 void batch_init(void);
 void batch_flush(void);
@@ -66,6 +66,8 @@ void *handle_get(uint32_t h, int type);
 void handle_close(uint32_t h);
 extern uint32_t last_error;
 
+void pad_mappings(uint32_t rw);        /* the game's gamecontrollerdb.txt */
+uint32_t rw_read_all(uint32_t rw, void **data);
 uint32_t object_new(void *host);     /* opaque host pointers seen by the guest */
 void *object_get(uint32_t h);
 void object_free(uint32_t h);
@@ -79,6 +81,7 @@ void game_delay(uint32_t ms);
 
 void crt_native_init(void);
 void image_native_init(void);
+void *image_packed(uint32_t guest_pixels, uint32_t w, uint32_t h, int *indexed);
 void fmod_update(Cpu *c);
 void host_frame(Cpu *c);             /* once per SwapWindow: limits, captures, scripted input */
 int host_scripted_event(void *sdl_event);

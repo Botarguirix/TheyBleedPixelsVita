@@ -26,7 +26,7 @@ def build(jobs):
     common = ["-std=gnu11", "-O1", "-frounding-math", "-fno-strict-aliasing", "-DT123_TRACE_CALLS", f"-I{RUNTIME}"]
     tasks = [(s, OUT / (s.stem + ".o"), common + ["-w", f"-I{GEN}"], [RUNTIME / "guest.h", GEN / "lifted.h"])
              for s in [*sorted(GEN.glob("unit_*.c")), GEN / "table.c"]]
-    tasks += [(s, OUT / (s.stem + ".o"), common + ["-g", "-Wall", "-Wextra", "-Wno-unused-function", f"-I{HOST}",
+    tasks += [(s, OUT / (s.stem + ".o"), common + ["-g", "-Wall", "-Wextra", "-Wno-unused-function", f"-I{HOST}", f"-I{ROOT / 'artifacts/private'}",
                "-IC:/msys64/ucrt64/include/freetype2", f"-I{UNICORN / 'include'}"], [RUNTIME / "guest.h", HOST / "host.h"])
               for s in [*sorted(HOST.glob("*.c")), RUNTIME / "guest.c"]]
     with ThreadPoolExecutor(jobs) as pool:

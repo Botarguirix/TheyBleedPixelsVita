@@ -3,6 +3,7 @@
 #include "host.h"
 #include <stdlib.h>
 #include <time.h>
+#include <sys/stat.h>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -70,11 +71,27 @@ static void thread_environment(Cpu *c) {
     c->fs_base = GUEST_TIB;
     c->esp.d = GUEST_STACK_BASE + GUEST_STACK_SIZE - 16;
 }
+#ifdef __vita__
+void platform_finish(int code);
+int host_test_file(const char *name);
+#define DATA "ux0:data/theybleedpixels"
+#endif
 int main(int argc, char **argv) {
+#ifdef __vita__
+    /* the game's own files: next to the program, or in the data folder while testing */
+    char *vita_args[] = {"tbp", "app0:data/They Bleed Pixels PC.exe", "app0:data", DATA "/save", NULL};
+    FILE *probe = fopen(DATA "/game/They Bleed Pixels PC.exe", "rb");
+    if (probe) { fclose(probe); vita_args[1] = DATA "/game/They Bleed Pixels PC.exe"; vita_args[2] = DATA "/game"; }
+    mkdir("ux0:data", 0777); mkdir(DATA, 0777); mkdir(DATA "/save", 0777); mkdir(DATA "/save/savedata", 0777);
+#ifdef TBP_TEST /* the build to play writes nothing while playing */
+    snprintf(trace_path, sizeof trace_path, "%s", DATA "/log.txt");
+#endif
+    argc = 4; argv = vita_args;
+#endif
     if (argc < 4) { fprintf(stderr, "usage: %s <game exe> <data dir> <save dir>\n", argv[0]); return 2; }
     snprintf(host_data_dir, sizeof host_data_dir, "%s", argv[2]);
     snprintf(host_save_dir, sizeof host_save_dir, "%s", argv[3]);
-    if (guest_mem_init() || guest_load_pe(argv[1])) { fprintf(stderr, "cannot load the game executable\n"); return 2; }
+    if (guest_mem_init() || guest_load_pe(argv[1])) { trace("# cannot load the game executable %s (%08x)", argv[1], (unsigned)guest_mem_error); fprintf(stderr, "cannot load the game executable\n"); return 2; }
     uint32_t entry = guest_image_base + rd32(guest_image_base + rd32(guest_image_base + 0x3C) + 40);
     if (entry != 0x00498445u) { fprintf(stderr, "unsupported game build (entry %08x)\n", entry); return 2; }
     guest_register(t123_lifted, t123_lifted_count);
@@ -87,15 +104,21 @@ int main(int argc, char **argv) {
 #endif
     static Cpu cpu;
     thread_environment(&cpu);
+#ifdef __vita__
+    if (host_test_file("novideo.txt")) wr32(0x004D248Cu, 0);
+#endif
     if (getenv("TBP_NOVIDEO")) wr32(0x004D248Cu, 0); /* test only: the game's own "videos on" flag */
     started = platform_ticks_us();
     static jmp_buf fault;
     guest_fault_trap = &fault;
     if (setjmp(finished) == 0) {
         if (setjmp(fault) == 0) {
-            if (!oracle_run(&cpu, entry)) {
-            push32(&cpu, GUEST_RETURN_SENTINEL);
-            guest_call(&cpu, entry);
+#ifndef __vita__
+            if (!oracle_run(&cpu, entry))
+#endif
+            {
+                push32(&cpu, GUEST_RETURN_SENTINEL);
+                guest_call(&cpu, entry);
             }
             exit_code = cpu.eax.d;
         } else {
@@ -111,5 +134,8 @@ int main(int argc, char **argv) {
     trace("# %s", line);
     trace_close();
     printf("%s\n", line);
+#ifdef __vita__
+    platform_finish(exit_code != 0);
+#endif
     return exit_code ? 1 : 0;
 }

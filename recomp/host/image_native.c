@@ -40,4 +40,52 @@ static void decode_file(Cpu *c) {
     wr32(out, px); wr32(pw, w); wr32(ph, h);
     ret_cdecl(c, 0);
 }
-void image_native_init(void) { guest_intercept(0x00437cc0u, decode_file); }
+
+/* -- packed images (recomp/pack_images.py) ----------------------------------------------------
+ * 0x439ad0 loads any picture: error = load(edx = original w*, ecx = h*; stack: out**, w*, folder, name, original h*).
+ * When <data>/packed/<folder><name>.tbt exists the game gets a small token instead of the pixels;
+ * the drawing layer uploads the file when it sees the token. No picture ever enters the guest heap. */
+enum { TOKEN = 0x4B544254u /* "TBTK" */ };
+static char packed_name[128][96];
+static FILE *packed_open(const char *name) {
+    char path[1300]; const char *dir = getenv("TBP_PACKED"); /* PC tests: the game folder is never written */
+    if (dir) snprintf(path, sizeof path, "%s/%s.tbt", dir, name); else snprintf(path, sizeof path, "%s/packed/%s.tbt", host_data_dir, name);
+    return fopen(path, "rb");
+}
+static void load_image(Cpu *c) {
+    static int next; static GuestFn original;
+    char name[96]; uint32_t head[4];
+    snprintf(name, sizeof name, "%s%s", STR(ARG(c, 2)), STR(ARG(c, 3)));
+    for (char *q = name; *q; q++) if (*q == '\\') *q = '/';
+    if (!strncmp(name, "Content/", 8)) memmove(name, name + 8, strlen(name) - 7); /* the prefix comes in either part */
+    FILE *f = gl_direct() ? NULL : packed_open(name);
+    if (!f || fread(head, 4, 4, f) != 4) {
+        if (f) fclose(f);
+        trace("image %s: not packed", name);
+        if (!original) original = guest_lifted(0x00439ad0u);
+        original(c); return;
+    }
+    fclose(f);
+    int k = 0; while (k < next && strcmp(packed_name[k], name)) k++;
+    if (k == next && next < 127) snprintf(packed_name[next++], sizeof packed_name[0], "%s", name);
+    uint32_t t = heap_alloc(32, 1);
+    wr32(t, TOKEN); wr32(t + 4, (uint32_t)k); wr32(t + 8, head[2]); wr32(t + 12, head[3]);
+    wr32(ARG(c, 0), t); wr32(ARG(c, 1), head[2]); wr32(c->ecx.d, head[3]); wr32(c->edx.d, head[2]); wr32(ARG(c, 4), head[3]);
+    ret_cdecl(c, 0);
+}
+/* The pixels behind a token: *indexed says palette (1024 bytes) + indices, or plain RGBA. free() it. */
+void *image_packed(uint32_t guest_pixels, uint32_t w, uint32_t h, int *indexed) {
+    if (!guest_pixels || rd32(guest_pixels) != TOKEN || rd32(guest_pixels + 8) != w || rd32(guest_pixels + 12) != h) return NULL;
+    const char *name = packed_name[rd32(guest_pixels + 4) & 127]; uint32_t head[4];
+    FILE *f = packed_open(name); if (!f) return NULL;
+    void *px = NULL; size_t n = 0;
+    if (fread(head, 4, 4, f) == 4) {
+        *indexed = head[1] == 1; n = (size_t)w * h * (*indexed ? 1 : 4) + (*indexed ? 1024 : 0);
+        px = malloc(n);
+        if (px && fread(px, 1, n, f) != n) { free(px); px = NULL; }
+    }
+    fclose(f);
+    if (!px) trace("# image %s: cannot read %u bytes", name, (unsigned)n);
+    return px;
+}
+void image_native_init(void) { guest_intercept(0x00437cc0u, decode_file); guest_intercept(0x00439ad0u, load_image); }

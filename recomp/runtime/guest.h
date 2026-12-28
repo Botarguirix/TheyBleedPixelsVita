@@ -91,7 +91,7 @@ extern _Thread_local GuestThread guest_thread_state;
    reserves the whole 4 GiB range (so stray accesses fault); on the Vita it is a
    single block of GUEST_WINDOW bytes. */
 #ifdef __vita__
-#define GUEST_WINDOW 0x08000000u
+#define GUEST_WINDOW 0x06000000u
 #else
 #define GUEST_WINDOW 0x20000000u
 #endif
@@ -120,6 +120,7 @@ static inline uint32_t pop32(Cpu *c) { uint32_t v = rd32(c->esp.d); c->esp.d += 
 typedef struct { uint32_t address; GuestFn fn; } GuestEntry;
 
 void guest_register(const GuestEntry *table, unsigned count); /* lifted functions */
+GuestFn guest_lifted(uint32_t address);                         /* the translated function, under an intercept */
 void guest_intercept(uint32_t address, GuestFn fn);           /* host replacements */
 void guest_call(Cpu *c, uint32_t target);  /* return address already pushed */
 void guest_call_import(Cpu *c, uint32_t iat_slot);

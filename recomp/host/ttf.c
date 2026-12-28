@@ -6,7 +6,6 @@
 #include FT_FREETYPE_H
 static FT_Library lib;
 typedef struct { FT_Face face; void *data; int ascent, height; } Font;
-extern uint32_t rw_read_all(uint32_t rw, void **data); /* sdl.c */
 API(Init) { ret_cdecl(c, FT_Init_FreeType(&lib) ? 0xFFFFFFFFu : 0); }
 API(OpenFontRW) {
     Font *f = calloc(1, sizeof *f);

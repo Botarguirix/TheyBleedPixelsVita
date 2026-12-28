@@ -43,6 +43,9 @@ static void *trace_writer(void *arg) {
 }
 
 void trace(const char *fmt, ...) {
+#if defined(__vita__) && !defined(TBP_TEST)
+    (void)fmt; return; /* the build to play keeps no log */
+#endif
     char line[1024];
     va_list ap;
     va_start(ap, fmt);
@@ -385,8 +388,12 @@ static void unimplemented(Cpu *c) {
 }
 
 static GuestFn lookup(const char *name) {
-    const ApiEntry *tables[] = {api_kernel32, api_sdl, api_ttf, api_fmod, api_steam, gl_direct() ? api_gl : api_gl_batch};
-    for (unsigned t = 0; t < 6; t++)
+    const ApiEntry *tables[] = {api_kernel32, api_sdl, api_sdl_sys, api_ttf, api_fmod, api_steam, 
+#ifndef __vita__
+                                gl_direct() ? api_gl :
+#endif
+                                api_gl_batch};
+    for (unsigned t = 0; t < sizeof tables / sizeof tables[0]; t++)
         for (const ApiEntry *e = tables[t]; e->name; e++)
             if (!strcmp(e->name, name))
                 return e->fn;

@@ -9,12 +9,15 @@
 #include <stdlib.h>
 #ifdef __vita__
 #include <vitaGL.h>
-#define APIENTRY
 #define R(n) gl##n
+#define VS_TYPE GL_CG_VERTEX_SHADER_EXT
+#define FS_TYPE GL_CG_FRAGMENT_SHADER_EXT
 #else
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_opengl.h>
 #define R(n) p_##n
+#define VS_TYPE GL_VERTEX_SHADER
+#define FS_TYPE GL_FRAGMENT_SHADER
 #define X(ret, n, ...) typedef ret (APIENTRY *t_##n)(__VA_ARGS__); static t_##n p_##n;
 typedef const void *vp;
 #define ENTRY_POINTS \
@@ -26,7 +29,7 @@ typedef const void *vp;
     X(void, DeleteShader, GLuint) X(void, DeleteTextures, GLsizei, const GLuint *) X(void, DrawElements, GLenum, GLsizei, GLenum, vp) \
     X(void, Enable, GLenum) X(void, EnableVertexAttribArray, GLuint) X(void, FramebufferTexture2D, GLenum, GLenum, GLenum, GLuint, GLint) \
     X(void, GenBuffers, GLsizei, GLuint *) X(void, GenFramebuffers, GLsizei, GLuint *) X(void, GenTextures, GLsizei, GLuint *) \
-    X(void, GetActiveUniform, GLuint, GLuint, GLsizei, GLsizei *, GLint *, GLenum *, char *) X(GLenum, GetError, void) \
+    X(GLenum, GetError, void) \
     X(void, GetProgramInfoLog, GLuint, GLsizei, GLsizei *, char *) X(void, GetProgramiv, GLuint, GLenum, GLint *) \
     X(void, GetShaderInfoLog, GLuint, GLsizei, GLsizei *, char *) X(void, GetShaderiv, GLuint, GLenum, GLint *) \
     X(GLint, GetUniformLocation, GLuint, const char *) X(void, LinkProgram, GLuint) X(void, PixelStorei, GLenum, GLint) \
@@ -44,16 +47,25 @@ ENTRY_POINTS
 #define P(n) PTR(ARG(c, n))
 #define DONE(n) ret_stdcall(c, 0, n)
 
+#include "effects.h"
+
 /* The game always asks for 1280x720; the picture can be drawn at another size (Vita: 960x544). */
 int screen_w = 1280, screen_h = 720;
 
 /* -- state wanted by the game --------------------------------------------------------- */
 typedef struct { float x, y, u, v; uint32_t color; } Vtx;
-typedef struct { uint8_t known, min_nearest, mag_nearest, repeat_s, repeat_t, applied; } Tex; /* applied = the four flags last sent + 1 */
+typedef struct { uint8_t known, min_nearest, mag_nearest, repeat_s, repeat_t, applied, empty; } Tex; /* applied = the four flags last sent + 1 */
 typedef struct { uint32_t texture, program, target; uint16_t src, dst; } Key;
 typedef struct { float a, b, c, d, x, y; } Mat; /* x' = a x + c y + x,  y' = b x + d y + y */
-enum { MAX_TEX = 4096, MAX_VTX = 16384, MAX_IDX = MAX_VTX * 3 / 2, STACK = 64, MAX_UNI = 64, MAX_PROG = 32 };
+enum { MAX_TEX = 4096, MAX_VTX = 16384, MAX_IDX = MAX_VTX * 3 / 2, STACK = 64, MAX_PROG = 32 };
 static Tex tex[MAX_TEX];
+/* Picture memory, counted here because the emulator's own figures are wrong. */
+static uint32_t tex_bytes[MAX_TEX], tex_total, tex_peak;
+static void tex_size(uint32_t t, uint32_t bytes) {
+    if (t >= MAX_TEX) return;
+    tex_total += bytes - tex_bytes[t]; tex_bytes[t] = bytes; if (tex_total > tex_peak) tex_peak = tex_total;
+}
+static uint32_t stride(int w) { return ((uint32_t)w + 7) & ~7u; }
 static uint32_t bound[4], unit;                  /* textures of the game, per unit */
 static Key want = {.src = GL_ONE, .dst = GL_ZERO}, batch;
 static Mat m = {1, 0, 0, 1, 0, 0}, stack[STACK];
@@ -62,7 +74,6 @@ static uint32_t color = 0xFFFFFFFFu;
 static Vtx vtx[MAX_VTX]; static uint16_t idx[MAX_IDX]; static unsigned nv, ni;
 static GLuint vbo, ibo, basic;
 static uint32_t on_unit[4], on_active, on_program = ~0u, on_target; static uint16_t on_src, on_dst; /* what the driver has */
-static uint32_t uniform_bits[MAX_PROG][MAX_UNI]; static uint8_t uniform_set[MAX_PROG][MAX_UNI];
 static unsigned st_draws, st_verts, st_calls;
 
 static uint8_t flags_of(const Tex *t) { return (uint8_t)(1 + (t->min_nearest | t->mag_nearest << 1 | t->repeat_s << 2 | t->repeat_t << 3)); }
@@ -85,12 +96,13 @@ static void driver_texture(unsigned u, uint32_t t) {
     tex[t].applied = f;
 }
 static void driver_program(uint32_t p) { if (!p) p = basic; if (on_program != p) { R(UseProgram)(p); on_program = p; } }
+static uint32_t effect_program(uint32_t p);
 static void driver_target(uint32_t t) { if (on_target != t) { R(BindFramebuffer)(GL_FRAMEBUFFER, t); on_target = t; } }
 
 static void flush(void) {
     if (!ni) return;
     driver_target(batch.target);
-    driver_program(batch.program);
+    driver_program(batch.program ? effect_program(batch.program) : 0);
     if (batch.program) for (unsigned u = 1; u < 4; u++) driver_texture(u, bound[u]);
     driver_texture(0, batch.texture);
     if (on_src != batch.src || on_dst != batch.dst) { R(BlendFunc)(batch.src, batch.dst); on_src = batch.src; on_dst = batch.dst; }
@@ -270,7 +282,7 @@ E(GetTexParameteriv) {
 E(ActiveTexture) { unit = (U(0) - GL_TEXTURE0) & 3; DONE(1); }
 E(GenTextures) {
     R(GenTextures)((GLsizei)U(0), P(1));
-    for (uint32_t k = 0; k < U(0); k++) { uint32_t t = rd32(U(1) + 4 * k); if (t < MAX_TEX) tex[t] = (Tex){.known = 1, .repeat_s = 1, .repeat_t = 1}; else fail("texture id too high"); }
+    for (uint32_t k = 0; k < U(0); k++) { uint32_t t = rd32(U(1) + 4 * k); tex_size(t, 0); if (t < MAX_TEX) tex[t] = (Tex){.known = 1, .repeat_s = 1, .repeat_t = 1}; else fail("texture id too high"); }
     DONE(2);
 }
 E(DeleteTextures) {
@@ -281,18 +293,50 @@ E(DeleteTextures) {
     }
     R(DeleteTextures)((GLsizei)U(0), P(1)); DONE(2);
 }
-E(TexImage2D) {
+static uint32_t select_texture(void) {
     uint32_t t = bound[unit]; before_change(t); driver_texture(unit, t);
     if (on_active != unit) { R(ActiveTexture)(GL_TEXTURE0 + unit); on_active = unit; }
-    trace("texture %dx%d internal %x format %x type %x%s", I(3), I(4), I(2), I(6), I(7), U(8) ? "" : " (empty)");
-    int w = I(3), h = I(4);
-    if (!U(8) && w == 1280 && h == 720) { w = screen_w; h = screen_h; } /* the canvases the effects read */
-    R(TexImage2D)(GL_TEXTURE_2D, I(1), I(2), w, h, 0, U(6), U(7), P(8)); DONE(9);
+    return t;
+}
+/* A converted picture (image_native.c) for the bound texture; 0 = the pixels are ordinary ones. */
+static int packed_upload(uint32_t t, uint32_t pixels, int w, int h) {
+    int indexed = 0; uint8_t *px = image_packed(pixels, (uint32_t)w, (uint32_t)h, &indexed);
+    if (!px) return 0;
+    if (!indexed) R(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    else {
+#ifdef __vita__
+        glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_PALETTE8_RGBA8_OES, w, h, 0, 1024 + w * h, px);
+#else
+        uint32_t *full = malloc((size_t)w * h * 4), *pal = (uint32_t *)px;
+        for (int k = 0; k < w * h; k++) full[k] = pal[px[1024 + k]];
+        R(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, full); free(full);
+#endif
+    }
+    tex_size(t, stride(w) * (uint32_t)h * (indexed ? 1 : 4) + (indexed ? 1024 : 0)); free(px); return 1;
+}
+E(TexImage2D) {
+    uint32_t t = select_texture(); int w = I(3), h = I(4);
+    trace("texture %u: %dx%d internal %x format %x type %x%s", t, w, h, I(2), I(6), I(7), U(8) ? "" : " (empty)");
+    if (t < MAX_TEX) tex[t].empty = !U(8);
+#ifdef __vita__
+    if (!U(8)) { DONE(9); return; } /* created when it becomes a canvas or gets its first pixels */
+#endif
+    if (!packed_upload(t, U(8), w, h)) {
+        R(TexImage2D)(GL_TEXTURE_2D, I(1), I(2), w, h, 0, U(6), U(7), P(8));
+        tex_size(t, stride(w) * (uint32_t)h * (U(6) == GL_RGBA ? 4 : 1));
+    }
+    DONE(9);
 }
 E(TexSubImage2D) {
-    uint32_t t = bound[unit]; before_change(t); driver_texture(unit, t);
-    if (on_active != unit) { R(ActiveTexture)(GL_TEXTURE0 + unit); on_active = unit; }
-    R(TexSubImage2D)(GL_TEXTURE_2D, I(1), I(2), I(3), I(4), I(5), U(6), U(7), P(8)); DONE(9);
+    uint32_t t = select_texture();
+    if (!I(2) && !I(3) && packed_upload(t, U(8), I(4), I(5))) { if (t < MAX_TEX) tex[t].empty = 0; DONE(9); return; } /* chapter covers */
+#ifdef __vita__
+    if (t < MAX_TEX && tex[t].empty) { /* a video plane: one byte per pixel is enough */
+        tex[t].empty = 0; tex_size(t, stride(I(4)) * U(5));
+        R(TexImage2D)(GL_TEXTURE_2D, 0, I(6), I(4), I(5), 0, U(6), U(7), P(8)); DONE(9); return;
+    }
+#endif
+    (void)t; R(TexSubImage2D)(GL_TEXTURE_2D, I(1), I(2), I(3), I(4), I(5), U(6), U(7), P(8)); DONE(9);
 }
 E(Clear) { flush(); driver_target(want.target); R(Clear)(GL_COLOR_BUFFER_BIT); DONE(1); }
 E(ClearColor) { R(ClearColor)(F(0), F(1), F(2), F(3)); DONE(4); }
@@ -331,67 +375,108 @@ E(GenFramebuffers) { R(GenFramebuffers)((GLsizei)U(0), P(1)); DONE(2); }
 E(GenRenderbuffers) { static uint32_t n; for (uint32_t k = 0; k < U(0); k++) wr32(U(1) + 4 * k, ++n); DONE(2); }
 E(BindFramebuffer) { want.target = U(1); DONE(2); }
 E(DeleteFramebuffers) { flush(); driver_target(0); R(DeleteFramebuffers)((GLsizei)U(0), P(1)); DONE(2); }
-E(FramebufferTexture2D) { flush(); driver_target(want.target); R(FramebufferTexture2D)(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, U(3), 0); DONE(5); }
+E(FramebufferTexture2D) {
+    flush();
+    if (U(3) < MAX_TEX && tex[U(3)].empty) { /* a canvas: as large as the screen, not 1280x720 */
+        uint32_t t = bound[unit]; bound[unit] = U(3); select_texture();
+        R(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, screen_w, screen_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        bound[unit] = t; tex[U(3)].empty = 0; tex_size(U(3), stride(screen_w) * (uint32_t)screen_h * 4);
+    }
+    driver_target(want.target); R(FramebufferTexture2D)(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, U(3), 0); DONE(5); }
 E(CheckFramebufferStatus) { flush(); driver_target(want.target); uint32_t s = R(CheckFramebufferStatus)(GL_FRAMEBUFFER); trace("framebuffer %u: status %x", want.target, s); ret_stdcall(c, s, 1); }
 
-/* programs: the sources of the game use the fixed-function names; they are replaced by our attributes */
-static void check_program(GLuint p) {
-    GLint ok = 0; char log[600] = ""; R(GetProgramiv)(p, GL_LINK_STATUS, &ok); R(GetProgramInfoLog)(p, 599, NULL, log);
-    trace("%sprogram %u linked=%d %s", ok ? "" : "# ", p, ok, log);
+/* -- programs -------------------------------------------------------------------------
+ * The game's GLSL is not compiled: each program is recognised by its source and replaced by the
+ * equivalent in effects.h, which has a light version for the frames without distortions. */
+enum { K_NONE, K_PLAIN, K_OVERLAY, K_VIDEO, KINDS, S_COUNT = 64 };
+static const char *const uniform_name[] = {"RenderTexture", "OverlayTexture", "FlameTexture", "OverlayTimer", "index", "scaleX", "scaleY",
+    "ripple_timer", "ripple_size", "ripple_x", "ripple_y", "swirl_timer", "swirl_x", "swirl_y", "ring_timer", "ring_x", "ring_y",
+    "explosion_timer", "explosion_x", "explosion_y", "teleport_timer", "teleport_x", "teleport_y", "flame_timer", "flame_intensity",
+    "flame_x", "flame_y", "flame_frame_x", "flame_frame_y", "samp0", "samp1", "samp2", "fade"};
+enum { UNIFORMS = sizeof uniform_name / sizeof uniform_name[0], U_RIPPLE = 7, U_SWIRL = 11, U_RING = 14, U_EXPLOSION = 17, U_TELEPORT = 20, U_FLAME = 23 };
+typedef struct { GLuint id; GLint loc[UNIFORMS]; uint32_t sent[UNIFORMS]; } Real;
+static struct { uint8_t used, kind; union { float f; uint32_t u; int32_t i; } value[UNIFORMS]; } program[MAX_PROG];
+static uint8_t shader_kind[S_COUNT];
+static Real real[KINDS][2];
+static int is_sampler(int k) { return k < 3 || (k >= 29 && k < 32); }
+
+static GLuint compile(GLenum type, const char *defines, const char *text) {
+    GLint ok = 0; char log[600] = ""; GLuint s = R(CreateShader)(type);
+    const char *parts[] = {FX_HEAD, defines, text}; char *all = malloc(strlen(FX_HEAD) + strlen(defines) + strlen(text) + 1);
+    strcpy(all, parts[0]); strcat(all, parts[1]); strcat(all, parts[2]);
+    const char *one = all; R(ShaderSource)(s, 1, &one, NULL); R(CompileShader)(s); free(all);
+    R(GetShaderiv)(s, GL_COMPILE_STATUS, &ok); if (!ok) R(GetShaderInfoLog)(s, 599, NULL, log);
+    trace("%sshader %u compiled=%d %s", ok ? "" : "# ", s, ok, log); return s;
 }
-static void link(GLuint p) {
+static GLuint build(const char *defines, const char *fragment) {
+    uint64_t t0 = platform_ticks_us(); GLint ok = 0;
+    GLuint p = R(CreateProgram)(); R(AttachShader)(p, compile(VS_TYPE, defines, vs_text)); R(AttachShader)(p, compile(FS_TYPE, defines, fragment));
     R(BindAttribLocation)(p, 0, "a_pos"); R(BindAttribLocation)(p, 1, "a_uv"); R(BindAttribLocation)(p, 2, "a_col");
-    R(LinkProgram)(p); check_program(p);
+    R(LinkProgram)(p); R(GetProgramiv)(p, GL_LINK_STATUS, &ok);
+    trace("%sprogram %u linked=%d in %u ms %s", ok ? "" : "# ", p, ok, (unsigned)((platform_ticks_us() - t0) / 1000), defines); return p;
 }
-static void compile(GLuint s, const char *text) {
-    GLint ok = 0; char log[600] = ""; R(ShaderSource)(s, 1, &text, NULL); R(CompileShader)(s);
-    R(GetShaderiv)(s, GL_COMPILE_STATUS, &ok); R(GetShaderInfoLog)(s, 599, NULL, log);
-    trace("%sshader %u compiled=%d %s", ok ? "" : "# ", s, ok, log);
+static void real_build(int kind, int fx) {
+    Real *r = &real[kind][fx]; if (r->id) return;
+    r->id = build(kind == K_OVERLAY ? (fx ? "#define OVERLAY\n#define FX\n" : "#define OVERLAY\n") : fx ? "#define FX\n" : "", kind == K_VIDEO ? fs_video : fs_effect);
+    for (int k = 0; k < UNIFORMS; k++) { r->loc[k] = R(GetUniformLocation)(r->id, uniform_name[k]); r->sent[k] = 0xFFFFFFFFu; }
 }
-static char *replace_all(char *s, const char *from, const char *to) {
-    size_t lf = strlen(from), lt = strlen(to), n = 0;
-    for (char *p = s; (p = strstr(p, from)); p += lf) n++;
-    char *out = malloc(strlen(s) + n * lt + 1), *o = out;
-    for (char *p = s, *q;; p = q + lf) {
-        q = strstr(p, from); size_t k = q ? (size_t)(q - p) : strlen(p);
-        memcpy(o, p, k); o += k; if (!q) break; memcpy(o, to, lt); o += lt;
+/* The driver's program for program p of the game, with its uniforms up to date. */
+static uint32_t effect_program(uint32_t p) {
+    if (p >= MAX_PROG || !program[p].kind) return 0;
+#define V(k) program[p].value[k].f
+    int kind = program[p].kind, fx = kind != K_VIDEO && (V(U_RIPPLE) < 1 || V(U_SWIRL) < 1 || V(U_RING) < 1 || V(U_EXPLOSION) < 1 || V(U_TELEPORT) > 0 || V(U_FLAME) > 0);
+#undef V
+    Real *r = &real[kind][fx]; if (!r->id) real_build(kind, fx);
+    driver_program(r->id);
+    for (int k = 0; k < UNIFORMS; k++) {
+        uint32_t v = program[p].value[k].u;
+        if (r->loc[k] < 0 || r->sent[k] == v) continue;
+        r->sent[k] = v;
+        if (is_sampler(k)) R(Uniform1i)(r->loc[k], (GLint)v); else R(Uniform1f)(r->loc[k], program[p].value[k].f);
     }
-    *o = 0; free(s); return out;
+    return r->id;
 }
 E(ShaderSource) {
-    size_t n = 1; for (int k = 0; k < I(1); k++) n += strlen(STR(rd32(U(2) + 4 * (uint32_t)k)));
-    char *s = malloc(n); *s = 0; for (int k = 0; k < I(1); k++) strcat(s, STR(rd32(U(2) + 4 * (uint32_t)k)));
-    GLint type = 0; R(GetShaderiv)(U(0), GL_SHADER_TYPE, &type);
-    s = replace_all(s, "#version 110", "");
-    s = replace_all(s, "gl_TexCoord[0]", "v_tc"); s = replace_all(s, "gl_MultiTexCoord0", "vec4(a_uv, 0.0, 1.0)");
-    s = replace_all(s, "ftransform()", "vec4(a_pos, 0.0, 1.0)");
-    const char *head = type == GL_VERTEX_SHADER ? "#version 110\nattribute vec2 a_pos;attribute vec2 a_uv;varying vec4 v_tc;\n" : "#version 110\nvarying vec4 v_tc;\n";
-    char *t = malloc(strlen(head) + strlen(s) + 1); strcpy(t, head); strcat(t, s); free(s);
-    compile(U(0), t); free(t); DONE(4);
-}
-E(CreateProgram) { ret_stdcall(c, R(CreateProgram)(), 0); }
-E(CreateShader) { ret_stdcall(c, R(CreateShader)(U(0)), 1); }
-E(AttachShader) { R(AttachShader)(U(0), U(1)); DONE(2); }
-E(LinkProgram) { link(U(0)); if (U(0) < MAX_PROG) memset(uniform_set[U(0)], 0, MAX_UNI); DONE(1); }
-E(DeleteProgram) { flush(); R(DeleteProgram)(U(0)); on_program = ~0u; DONE(1); }
-E(DeleteShader) { R(DeleteShader)(U(0)); DONE(1); }
-E(UseProgram) { want.program = U(0); DONE(1); }
-static int uniform_changes(uint32_t loc, uint32_t bits) {
-    uint32_t p = want.program;
-    if (!p || (int32_t)loc < 0) return 0;
-    if (p < MAX_PROG && loc < MAX_UNI) {
-        if (uniform_set[p][loc] && uniform_bits[p][loc] == bits) return 0;
-        uniform_set[p][loc] = 1; uniform_bits[p][loc] = bits;
+    int kind = 0;
+    for (int k = 0; k < I(1); k++) {
+        const char *t = STR(rd32(U(2) + 4 * (uint32_t)k));
+        if (strstr(t, "samp0")) kind = K_VIDEO; else if (strstr(t, "OverlayTexture")) kind = K_OVERLAY; else if (strstr(t, "RenderTexture")) kind = K_PLAIN;
     }
-    if (ni && batch.program == p) flush();
-    driver_program(p); return 1;
+    if (U(0) < S_COUNT) shader_kind[U(0)] = (uint8_t)kind;
+    DONE(4);
 }
-E(Uniform1f) { if (uniform_changes(U(0), U(1))) R(Uniform1f)(I(0), F(1)); DONE(2); }
-E(Uniform1i) { if (uniform_changes(U(0), U(1))) R(Uniform1i)(I(0), I(1)); DONE(2); }
-E(GetUniformLocation) { ret_stdcall(c, (uint32_t)R(GetUniformLocation)(U(0), P(1)), 2); }
-E(GetActiveUniform) { R(GetActiveUniform)(U(0), U(1), I(2), P(3), P(4), P(5), P(6)); DONE(7); }
-E(GetProgramiv) { R(GetProgramiv)(U(0), U(1), P(2)); DONE(3); }
-E(GetShaderiv) { R(GetShaderiv)(U(0), U(1), P(2)); DONE(3); }
+E(CreateShader) { static uint32_t n; if (++n >= S_COUNT) fail("too many shaders"); ret_stdcall(c, n, 1); }
+E(CreateProgram) {
+    uint32_t p = 1; while (p < MAX_PROG - 1 && program[p].used) p++;
+    memset(&program[p], 0, sizeof program[p]); program[p].used = 1; ret_stdcall(c, p, 0);
+}
+E(AttachShader) { if (U(0) < MAX_PROG && U(1) < S_COUNT && shader_kind[U(1)]) program[U(0)].kind = shader_kind[U(1)]; DONE(2); }
+E(LinkProgram) {
+    uint32_t p = U(0);
+    if (p < MAX_PROG && program[p].kind) { real_build(program[p].kind, 0); if (program[p].kind != K_VIDEO) real_build(program[p].kind, 1); }
+    else fail("program not recognised");
+    DONE(1);
+}
+E(DeleteProgram) { flush(); if (U(0) < MAX_PROG) program[U(0)].used = 0; DONE(1); }
+E(UseProgram) { want.program = U(0); DONE(1); }
+static void uniform(uint32_t k, uint32_t bits) {
+    uint32_t p = want.program;
+    if (!p || p >= MAX_PROG || k >= UNIFORMS || program[p].value[k].u == bits) return;
+    if (ni && batch.program == p) flush();
+    program[p].value[k].u = bits;
+}
+E(Uniform1f) { uniform(U(0), U(1)); DONE(2); }
+E(Uniform1i) { uniform(U(0), U(1)); DONE(2); }
+E(GetUniformLocation) {
+    uint32_t r = 0xFFFFFFFFu;
+    for (uint32_t k = 0; k < UNIFORMS; k++) if (!strcmp(uniform_name[k], STR(U(1)))) r = k;
+    if (r == 0xFFFFFFFFu) trace("# gl: unknown uniform %s", STR(U(1)));
+    ret_stdcall(c, r, 2);
+}
+E(GetActiveUniform) { if (U(3)) wr32(U(3), 0); if (I(2) > 0) wr8(U(6), 0); DONE(7); }
+static uint32_t object_state(uint32_t name) { return name == GL_LINK_STATUS || name == GL_COMPILE_STATUS || name == 0x8B83 /* GL_VALIDATE_STATUS */; }
+E(GetProgramiv) { wr32(U(2), object_state(U(1))); DONE(3); }
+E(GetShaderiv) { wr32(U(2), object_state(U(1))); DONE(3); }
 E(GetProgramInfoLog) { if (U(2)) wr32(U(2), 0); if (I(1) > 0) wr8(U(3), 0); DONE(4); }
 E(GetShaderInfoLog) { if (U(2)) wr32(U(2), 0); if (I(1) > 0) wr8(U(3), 0); DONE(4); }
 E(GetShaderSource) { if (U(2)) wr32(U(2), 0); if (I(1) > 0) wr8(U(3), 0); DONE(4); }
@@ -401,7 +486,7 @@ E(GetString) { static uint32_t s; if (!s) s = guest_strdup("2.1 GL_ARB_shader_ob
 #define AE(n) {"gl" #n "EXT", b_##n}
 const ApiEntry api_gl_batch[] = {A(ActiveTexture), A(AttachShader), A(Begin), {"glBindAttribLocation", b_none3}, AE(BindFramebuffer), {"glBindRenderbufferEXT", b_none2},
     A(BindTexture), A(BlendFunc), A(CallList), AE(CheckFramebufferStatus), A(Clear), A(ClearColor), A(Color3f), A(Color4f), {"glCompileShader", b_none1},
-    A(CreateProgram), A(CreateShader), AE(DeleteFramebuffers), A(DeleteLists), A(DeleteProgram), A(DeleteShader), A(DeleteTextures),
+    A(CreateProgram), A(CreateShader), AE(DeleteFramebuffers), A(DeleteLists), A(DeleteProgram), {"glDeleteShader", b_none1}, A(DeleteTextures),
     {"glDetachShader", b_none2}, A(Disable), {"glDisableClientState", b_none1}, A(DrawArrays), A(DrawElements), A(Enable), {"glEnableClientState", b_none1}, A(End), A(EndList),
     {"glFramebufferRenderbufferEXT", b_none4}, AE(FramebufferTexture2D), AE(GenFramebuffers), A(GenLists), AE(GenRenderbuffers), A(GenTextures),
     A(GetActiveUniform), A(GetError), A(GetProgramInfoLog), A(GetProgramiv), A(GetShaderInfoLog), A(GetShaderiv), A(GetShaderSource), A(GetString),
@@ -422,11 +507,7 @@ void batch_init(void) {
     R(BindBuffer)(GL_ARRAY_BUFFER, vbo); R(BindBuffer)(GL_ELEMENT_ARRAY_BUFFER, ibo);
     for (GLuint k = 0; k < 3; k++) R(EnableVertexAttribArray)(k);
     R(PixelStorei)(GL_UNPACK_ALIGNMENT, 1);
-    GLuint v = R(CreateShader)(GL_VERTEX_SHADER), f = R(CreateShader)(GL_FRAGMENT_SHADER);
-    compile(v, "#version 110\nattribute vec2 a_pos;attribute vec2 a_uv;attribute vec4 a_col;varying vec2 v_uv;varying vec4 v_col;"
-               "void main(){gl_Position=vec4(a_pos,0.0,1.0);v_uv=a_uv;v_col=a_col;}");
-    compile(f, "#version 110\nuniform sampler2D t;varying vec2 v_uv;varying vec4 v_col;void main(){gl_FragColor=texture2D(t,v_uv)*v_col;}");
-    basic = R(CreateProgram)(); R(AttachShader)(basic, v); R(AttachShader)(basic, f); link(basic);
+    basic = build("", fs_basic);
 }
 void batch_flush(void) { flush(); driver_target(want.target); }
-void batch_frame_stats(char *out, size_t n) { snprintf(out, n, "%u draws, %u vertices, %u game calls", st_draws, st_verts, st_calls); st_draws = st_verts = st_calls = 0; }
+void batch_frame_stats(char *out, size_t n) { snprintf(out, n, "pictures %u/%u KiB, %u draws, %u vertices, %u game calls", tex_total >> 10, tex_peak >> 10, st_draws, st_verts, st_calls); st_draws = st_verts = st_calls = 0; }
