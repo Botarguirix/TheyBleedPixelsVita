@@ -1,0 +1,114 @@
+/* Loads the user's executable, fills its IAT with host functions, builds the thread
+ * environment and runs the CRT entry point.  usage: tbp_host <exe> <data dir> <save dir> */
+#include "host.h"
+#include <stdlib.h>
+#include <time.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+extern const GuestEntry t123_lifted[];
+extern const unsigned t123_lifted_count;
+int oracle_run(Cpu *c, uint32_t entry); /* oracle_pc.c */
+static jmp_buf finished;
+static uint32_t exit_code;
+static const char *exit_reason = "returned";
+static uint64_t started;
+
+static void trace_ring(void) {
+    trace("# last guest functions entered (oldest first):");
+    for (unsigned k = 0; k < 64; k++) {
+        uint32_t f = guest_trace_ring[(guest_trace_pos + k) & 63];
+        if (f) trace("#   %08x", f);
+    }
+}
+#ifdef _WIN32
+static LONG WINAPI access_violation(EXCEPTION_POINTERS *info) {
+    if (info->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
+    uintptr_t host = (uintptr_t)info->ExceptionRecord->ExceptionInformation[1], base = (uintptr_t)guest_base;
+    if ((host < base || host >= base + ((uintptr_t)1 << 32)) && getenv("TBP_ORACLE")) return EXCEPTION_CONTINUE_SEARCH; /* Unicorn commits its buffers this way */
+    if (host < base || host >= base + ((uintptr_t)1 << 32)) {
+        trace("# host fault at %p accessing %p", info->ExceptionRecord->ExceptionAddress, (void *)host);
+    } else {
+        trace("# guest memory fault: %s %08x", info->ExceptionRecord->ExceptionInformation[0] ? "write" : "read",
+              (unsigned)(host - base));
+    }
+    trace_ring(); trace_summary(); trace_close();
+    fprintf(stderr, "memory fault, see %s\n", trace_path);
+    ExitProcess(0xFA17);
+}
+#endif
+_Noreturn void host_exit(Cpu *c, uint32_t code, const char *why) {
+    (void)c;
+    static char text[200];
+    snprintf(text, sizeof text, "%s", why);
+    exit_code = code; exit_reason = text;
+    if (code) trace_ring();
+    if (getenv("TBP_ORACLE")) { /* called from inside the emulator: its frames cannot be unwound */
+        trace("# end: %s, code %08x, %llu frames", text, code, frame_count);
+        trace_close();
+        _Exit((int)code);
+    }
+    longjmp(finished, 1);
+}
+static void thread_environment(Cpu *c) {
+    guest_map(GUEST_STACK_BASE, GUEST_STACK_SIZE);
+    guest_map(GUEST_TIB, 0x2000);
+    memset(G(GUEST_TIB), 0, 0x2000);
+    wr32(GUEST_TIB + 0x00, 0xFFFFFFFFu);
+    wr32(GUEST_TIB + 0x04, GUEST_STACK_BASE + GUEST_STACK_SIZE);
+    wr32(GUEST_TIB + 0x08, GUEST_STACK_BASE);
+    wr32(GUEST_TIB + 0x18, GUEST_TIB);
+    wr32(GUEST_TIB + 0x20, 0x1000);
+    wr32(GUEST_TIB + 0x24, 0x1004);
+    wr32(GUEST_TIB + 0x2C, GUEST_TIB + 0xE10);
+    wr32(GUEST_TIB + 0x30, GUEST_PEB);
+    wr32(GUEST_PEB + 0x08, guest_image_base);
+    memset(c, 0, sizeof *c);
+    x87_reset(c);
+    x87_set_cw(c, 0x027F); /* MSVC process default: 53-bit precision, round to nearest */
+    c->fs_base = GUEST_TIB;
+    c->esp.d = GUEST_STACK_BASE + GUEST_STACK_SIZE - 16;
+}
+int main(int argc, char **argv) {
+    if (argc < 4) { fprintf(stderr, "usage: %s <game exe> <data dir> <save dir>\n", argv[0]); return 2; }
+    snprintf(host_data_dir, sizeof host_data_dir, "%s", argv[2]);
+    snprintf(host_save_dir, sizeof host_save_dir, "%s", argv[3]);
+    if (guest_mem_init() || guest_load_pe(argv[1])) { fprintf(stderr, "cannot load the game executable\n"); return 2; }
+    uint32_t entry = guest_image_base + rd32(guest_image_base + rd32(guest_image_base + 0x3C) + 40);
+    if (entry != 0x00498445u) { fprintf(stderr, "unsupported game build (entry %08x)\n", entry); return 2; }
+    guest_register(t123_lifted, t123_lifted_count);
+    crt_native_init();
+    gl_init();
+    imports_init();
+#ifdef _WIN32
+    AddVectoredExceptionHandler(1, access_violation);
+#endif
+    static Cpu cpu;
+    thread_environment(&cpu);
+    if (getenv("TBP_NOVIDEO")) wr32(0x004D248Cu, 0); /* test only: the game's own "videos on" flag */
+    started = platform_ticks_us();
+    static jmp_buf fault;
+    guest_fault_trap = &fault;
+    if (setjmp(finished) == 0) {
+        if (setjmp(fault) == 0) {
+            if (!oracle_run(&cpu, entry)) {
+            push32(&cpu, GUEST_RETURN_SENTINEL);
+            guest_call(&cpu, entry);
+            }
+            exit_code = cpu.eax.d;
+        } else {
+            exit_reason = guest_fault_text; exit_code = 0xFA17;
+            trace_ring();
+        }
+    }
+    trace_summary();
+    char line[512];
+    snprintf(line, sizeof line, "end: %s, code %08x, %llu frames, %llu ms, heap peak %u KiB, live %u KiB", exit_reason,
+             exit_code, frame_count, (unsigned long long)((platform_ticks_us() - started) / 1000), heap_used() / 1024,
+             heap_live_bytes() / 1024);
+    trace("# %s", line);
+    trace_close();
+    printf("%s\n", line);
+    return exit_code ? 1 : 0;
+}
