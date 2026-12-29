@@ -16,6 +16,7 @@
 - Sin `artifacts/private/`: la sangre va traducida con tope de 300 gotas (`particles_native.c`; `sangre.txt` en los datos lo cambia) y los efectos salen de los sombreadores del propio juego (`effects_public.h`), quitando las distorsiones cuando no hay ninguna (con ellas, el combate caía a 50 fps, **[GPU-bound]**).
 - En la consola, tutorial: 59,9 fps, peor imagen 15,7 ms (la personal: 12,8). `TBP_SIN_PRIVADOS=1` compila así desde esta carpeta.
 - Imágenes del LiveArea en `livearea/`.
+- Release privada **v0.1.0** (solo convertidor; `tools/haz_release.py`), descargada y con la misma huella. Zip personal para otra Vita en `build/release/` (no se sube).
 
 ## Para retomar
 - Sonido, velocidad y recorrido de niveles, subidos al repositorio privado.
