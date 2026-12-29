@@ -11,6 +11,12 @@
 - Columna «Keyboard» de «Control Setup» quitada (visto en Vita3K y en la .75): no se dibuja (`gl_batch.c`), el cursor arranca en «Attack» y no pasa a la derecha (`lifter.py`, 4631ff) y el fondo se repinta (`vita_art.py`). En el PC, `TBP_VITAUI=1` enseña lo mismo.
 - `work/videos/` va en `ux0:data/theybleedpixels/game/video/`. Instalados en la .75 los dos VPK; partida del usuario comprobada. El fondo nuevo y los dos `eboot.bin` están en la .75; el turno quedó libre.
 
+## Convertidor y release (29-12-2026, consola 75, 444/222, sin overclock)
+- `CONVERTIR.bat` -> `tools/convertir.py`: desde una carpeta limpia genera VPK y datos (imágenes idénticas a las de trabajo; `sound.tbs` mismo tamaño).
+- Sin `artifacts/private/`: la sangre va traducida con tope de 300 gotas (`particles_native.c`; `sangre.txt` en los datos lo cambia) y los efectos salen de los sombreadores del propio juego (`effects_public.h`), quitando las distorsiones cuando no hay ninguna (con ellas, el combate caía a 50 fps, **[GPU-bound]**).
+- En la consola, tutorial: 59,9 fps, peor imagen 15,7 ms (la personal: 12,8). `TBP_SIN_PRIVADOS=1` compila así desde esta carpeta.
+- Imágenes del LiveArea en `livearea/`.
+
 ## Para retomar
 - Sonido, velocidad y recorrido de niveles, subidos al repositorio privado.
 - **Siguiente:** tramo del nivel 7 a 60, cargas de nivel más cortas, mapas 12-16, sonido de oído, controles, vídeos (permiso de ffmpeg).

@@ -1,9 +1,12 @@
-/* The blood is the game's costliest work on the Vita (over a thousand drops): its drawing loop and
- * its two commonest updates are native. The code is derived from the game's, so it lives in
- * artifacts/private. TBP_PCHECK=1 (PC) runs both and compares every result. */
+/* The blood is the game's costliest work on the Vita (over a thousand drops). Two ways to keep 60:
+ * - with artifacts/private/particles.h (derived from the game's code, never uploaded), its drawing
+ *   loop and its two commonest updates are native. TBP_PCHECK=1 (PC) compares every result;
+ * - without it (the converter of a release), everything runs as translated and there is a ceiling
+ *   on the drops alive at once: fewer drops in the worst fights, the same game. */
 #include "host.h"
 #include <stdlib.h>
 #include <string.h>
+#if !defined(TBP_SIN_PRIVADOS) && __has_include("particles.h")
 #include "particles.h"
 
 #ifndef __vita__
@@ -74,3 +77,34 @@ static int drip_native(uint32_t p) { drip(p); return 1; }
 static void u_fly(Cpu *c) { update(c, 0x00444ea0u, fly); }
 static void u_drip(Cpu *c) { update(c, 0x00445cf0u, drip_native); }
 void particles_native_init(void) { guest_intercept(0x00444ea0u, u_fly); guest_intercept(0x00445cf0u, u_drip); }
+
+#else
+#include <stdio.h>
+/* The two tables of drops: 4096 slots of 0x30 bytes each, the first word 0 = free. */
+static const uint32_t drops[2] = {0x00a070a0u, 0x009d5b40u};
+static int ceiling = 300;
+
+int particles_dispatch(Cpu *c) { /* head of the translated dispatcher: trim, and let it run */
+    (void)c; static unsigned frames, most, cut; int alive = 0;
+    for (int t = 0; t < 2; t++)
+        for (uint32_t s = drops[t]; s < drops[t] + 0x30000u; s += 0x30) {
+            __builtin_prefetch(G(s + 8 * 0x30));
+            if (rd32(s) && ++alive > ceiling) { wr32(s, 0); cut++; }
+        }
+    if ((unsigned)alive > most) most = (unsigned)alive;
+    if (++frames % 300 == 0) { trace("blood: %u drops at most, %u left out, ceiling %d", most, cut, ceiling); most = cut = 0; }
+    return 0;
+}
+int particles_draw(Cpu *c) { (void)c; return 0; }
+#ifndef __vita__
+void particles_check(Cpu *c) { (void)c; }
+#endif
+void particles_native_init(void) { /* sangre.txt next to the data changes the ceiling */
+    char path[1200]; snprintf(path, sizeof path, "%s/sangre.txt", host_data_dir);
+    FILE *f = fopen(path, "rb");
+#ifndef __vita__
+    const char *e = getenv("TBP_BLOOD"); if (e) ceiling = atoi(e);
+#endif
+    if (f) { if (fscanf(f, "%d", &ceiling) != 1) ceiling = 300; fclose(f); }
+}
+#endif

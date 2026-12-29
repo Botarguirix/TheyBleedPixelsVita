@@ -35,7 +35,8 @@ def segment_gap(elf):
 def main():
     p = argparse.ArgumentParser(description=__doc__); p.add_argument("--test", action="store_true"); p.add_argument("--jobs", type=int, default=2)
     p.add_argument("--opt", default="-O2"); a = p.parse_args()
-    out = ROOT / "build/vita"; common_dir = out / ("obj" + a.opt); host_dir = out / ("obj-test" if a.test else "obj-play")
+    out = ROOT / "build/vita"; common_dir = out / ("obj" + a.opt); clean = bool(os.environ.get("TBP_SIN_PRIVADOS"))  # como lo compila quien no tiene artifacts/private/particles.h
+    host_dir = out / (("obj-test" if a.test else "obj-play") + ("-sin" if clean else ""))
     for d in (common_dir, host_dir): d.mkdir(parents=True, exist_ok=True)
     # -frounding-math: el código traducido cambia el redondeo. Sin tablas de excepciones: no caben (guía 33).
     common = ["-std=gnu11", a.opt, "-frounding-math", "-fno-strict-aliasing", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
@@ -44,7 +45,7 @@ def main():
     # Unidades 7 y 8: partículas (sangre). Con las cuentas x87 dentro, sin una llamada por cada una; en todas, el programa crece demasiado.
     tasks = [(s, common_dir / (s.stem + ".o"), common + ["-w", f"-I{GEN}"] + (["-DT123_X87_INLINE_BIG"] if s.stem.startswith("unit_") else []), [header, GEN / "lifted.h"]) for s in [*sorted(GEN.glob("unit_*.c")), GEN / "table.c"]]
     host = [s for s in sorted(HOST.glob("*.c")) if s.name not in PC_ONLY] + sorted(VITA.glob("*.c")) + [RUNTIME / "guest.c"]
-    flags = common + ["-Wall", "-Wextra", "-Wno-unused-function", f"-I{HOST}", f"-I{PRIVATE}", f"-I{SDK / 'arm-vita-eabi/include/freetype2'}"] + (["-DTBP_TEST"] if a.test else [])
+    flags = common + ["-Wall", "-Wextra", "-Wno-unused-function", f"-I{HOST}", f"-I{PRIVATE}", f"-I{SDK / 'arm-vita-eabi/include/freetype2'}"] + (["-DTBP_TEST"] if a.test else []) + (["-DTBP_SIN_PRIVADOS"] if clean else [])
     tasks += [(s, host_dir / (s.stem + ".o"), flags, [header, *HOST.glob("*.h"), *PRIVATE.glob("*.h")]) for s in host]
     t0 = time.time()
     with ThreadPoolExecutor(a.jobs) as pool: messages = [m for m in pool.map(compile_one, tasks) if m]

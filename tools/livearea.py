@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Prepara las imágenes del LiveArea a partir de cuatro dibujos en work/livearea/ (no se suben):
+"""Prepara las imágenes del LiveArea a partir de cuatro dibujos de livearea/:
 icono.png (cuadrado), portada.png y fondo.png (960x544) y logo.png (con transparencia).
 La Vita solo instala PNG de 256 colores. Salida: work/livearea/sce_sys/, que build_vita.py mete en el VPK."""
 from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "work/livearea"; OUT = SRC / "sce_sys"
+SRC = ROOT / "livearea"; OUT = ROOT / "work/livearea/sce_sys"
 TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
 <livearea style="a1" format-ver="01.00" content-rev="1">
   <livearea-background>
@@ -40,6 +40,6 @@ def main():
     gate.alpha_composite(logo, ((280 - logo.width) // 2, (158 - logo.height) // 2))
     save(gate, "livearea/contents/startup.png")
     (OUT / "livearea/contents/template.xml").write_text(TEMPLATE, encoding="utf-8")
-    for p in sorted(OUT.rglob("*.*")): print(p.relative_to(SRC), p.stat().st_size >> 10, "KiB")
+    for p in sorted(OUT.rglob("*.*")): print(p.relative_to(ROOT).as_posix(), p.stat().st_size >> 10, "KiB")
 
 if __name__ == "__main__": main()

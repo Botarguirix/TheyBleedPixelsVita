@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 GAME = Path(os.environ.get("TBP_GAME", r"C:/Program Files (x86)/Steam/steamapps/common/they bleed pixels"))
 SHA = "59c1be46135ef47f9ebbc87f78b2a3145c1ce9cda4ef4742d8745afb0812b478"
 BIN = Path(r"C:/msys64/ucrt64/bin")
-GEN, OUT = ROOT / "artifacts/recomp" / SHA / "gen", ROOT / "build/pc"
+CLEAN = bool(os.environ.get("TBP_SIN_PRIVADOS"))  # sin artifacts/private/particles.h, como en el convertidor
+GEN, OUT = ROOT / "artifacts/recomp" / SHA / "gen", ROOT / ("build/pc-sin" if CLEAN else "build/pc")
 RUNTIME, HOST = ROOT / "recomp/runtime", ROOT / "recomp/host"
 UNICORN = Path(importlib.util.find_spec("unicorn").origin).parent  # emulador de la partida de referencia
 ENV = dict(os.environ, PATH=str(BIN) + os.pathsep + os.environ.get("PATH", ""))
@@ -27,7 +28,7 @@ def build(jobs):
     tasks = [(s, OUT / (s.stem + ".o"), common + ["-w", f"-I{GEN}"], [RUNTIME / "guest.h", GEN / "lifted.h"])
              for s in [*sorted(GEN.glob("unit_*.c")), GEN / "table.c"]]
     tasks += [(s, OUT / (s.stem + ".o"), common + ["-g", "-Wall", "-Wextra", "-Wno-unused-function", f"-I{HOST}", f"-I{ROOT / 'artifacts/private'}",
-               "-IC:/msys64/ucrt64/include/freetype2", f"-I{UNICORN / 'include'}"], [RUNTIME / "guest.h", *HOST.glob("*.h"), *(ROOT / 'artifacts/private').glob("*.h")])
+               "-IC:/msys64/ucrt64/include/freetype2", f"-I{UNICORN / 'include'}", *(["-DTBP_SIN_PRIVADOS"] if CLEAN else [])], [RUNTIME / "guest.h", *HOST.glob("*.h"), *(ROOT / 'artifacts/private').glob("*.h")])
               for s in [*sorted(HOST.glob("*.c")), RUNTIME / "guest.c"]]
     with ThreadPoolExecutor(jobs) as pool:
         messages = [m for m in pool.map(compile_one, tasks) if m]

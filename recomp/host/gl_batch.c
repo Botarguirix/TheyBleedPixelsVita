@@ -47,7 +47,12 @@ ENTRY_POINTS
 #define P(n) PTR(ARG(c, n))
 #define DONE(n) ret_stdcall(c, 0, n)
 
+#if !defined(TBP_SIN_PRIVADOS) && __has_include("effects.h")
 #include "effects.h"
+#else
+#include "effects_public.h"
+#define PUBLIC_EFFECTS
+#endif
 #ifndef __vita__
 #define glScissor(a, b, c, d) ((void)0) /* experiments only exist in the Vita test build */
 #define glDisable(a) ((void)0)
@@ -589,9 +594,9 @@ static GLuint compile(GLenum type, const char *defines, const char *text) {
     R(GetShaderiv)(s, GL_COMPILE_STATUS, &ok); if (!ok) R(GetShaderInfoLog)(s, 599, NULL, log);
     trace("%sshader %u compiled=%d %s", ok ? "" : "# ", s, ok, log); return s;
 }
-static GLuint build(const char *defines, const char *fragment) {
+static GLuint build(const char *defines, const char *vertex, const char *fragment) {
     uint64_t t0 = platform_ticks_us(); GLint ok = 0;
-    GLuint p = R(CreateProgram)(); R(AttachShader)(p, compile(VS_TYPE, defines, vs_text)); R(AttachShader)(p, compile(FS_TYPE, defines, fragment));
+    GLuint p = R(CreateProgram)(); R(AttachShader)(p, compile(VS_TYPE, defines, vertex)); R(AttachShader)(p, compile(FS_TYPE, defines, fragment));
     R(BindAttribLocation)(p, 0, "a_pos"); R(BindAttribLocation)(p, 1, "a_uv"); R(BindAttribLocation)(p, 2, "a_col");
     R(LinkProgram)(p); R(GetProgramiv)(p, GL_LINK_STATUS, &ok);
     trace("%sprogram %u linked=%d in %u ms %s", ok ? "" : "# ", p, ok, (unsigned)((platform_ticks_us() - t0) / 1000), defines); return p;
@@ -600,7 +605,21 @@ static void real_build(int kind, int variant) {
     static const char *const defines[3] = {"", "#define FX\n", "#define CALM\n"};
     Real *r = &real[kind][variant]; if (r->id) return;
     char all[64]; snprintf(all, sizeof all, "%s%s", kind == K_OVERLAY ? "#define OVERLAY\n" : "", defines[variant]);
-    r->id = build(all, kind == K_VIDEO ? fs_video : fs_effect);
+#ifdef PUBLIC_EFFECTS
+    int overlay = kind == K_OVERLAY;
+    const char *vertex = vs_text, *fragment = fs_video;
+    if (kind != K_VIDEO) {
+        if (game_vs[overlay]) vertex = effects_translate(game_vs[overlay], 1, 0);
+        fragment = variant == V_CALM || !game_fs[overlay] ? fs_light : effects_translate(game_fs[overlay], 0, variant == V_PLAIN);
+        if (!vertex) vertex = vs_text;
+        if (!fragment) fragment = fs_light;
+    }
+    r->id = build(all, vertex, fragment);
+    GLint linked = 0; R(GetProgramiv)(r->id, GL_LINK_STATUS, &linked);
+    if (!linked && kind != K_VIDEO) r->id = build(all, vs_text, fs_light); /* the game's text did not translate: no effects, but a picture */
+#else
+    r->id = build(all, vs_text, kind == K_VIDEO ? fs_video : fs_effect);
+#endif
     for (int k = 0; k < UNIFORMS; k++) { r->loc[k] = R(GetUniformLocation)(r->id, uniform_name[k]); r->sent[k] = 0xFFFFFFFFu; }
 }
 #if defined(__vita__) && defined(TBP_TEST)
@@ -651,6 +670,13 @@ static uint32_t effect_program(uint32_t p, int variant) {
 }
 E(ShaderSource) {
     int kind = 0;
+#ifdef PUBLIC_EFFECTS
+    { /* the text comes in pieces */
+        static char whole[16384]; size_t at = 0;
+        for (int k = 0; k < I(1); k++) { const char *t = STR(rd32(U(2) + 4 * (uint32_t)k)); size_t n = strlen(t); if (at + n < sizeof whole) memcpy(whole + at, t, n), at += n; }
+        whole[at] = 0; trace("gl: shader in %d pieces, %u characters", I(1), (unsigned)at); effects_keep(whole);
+    }
+#endif
     for (int k = 0; k < I(1); k++) {
         const char *t = STR(rd32(U(2) + 4 * (uint32_t)k));
         if (strstr(t, "samp0")) kind = K_VIDEO; else if (strstr(t, "OverlayTexture")) kind = K_OVERLAY; else if (strstr(t, "RenderTexture")) kind = K_PLAIN;
@@ -720,7 +746,7 @@ void batch_init(void) {
     R(BindBuffer)(GL_ARRAY_BUFFER, vbo); R(BindBuffer)(GL_ELEMENT_ARRAY_BUFFER, ibo);
     for (GLuint k = 0; k < 3; k++) R(EnableVertexAttribArray)(k);
     R(PixelStorei)(GL_UNPACK_ALIGNMENT, 1);
-    basic = build("", fs_basic);
+    basic = build("", vs_text, fs_basic);
 }
 void batch_flush(void) { flush(); driver_target(want.target); }
 void batch_frame_stats(char *out, size_t n) { snprintf(out, n, "pictures %u/%u KiB, %u draws, %u vertices, %u game calls", tex_total >> 10, tex_peak >> 10, st_draws, st_verts, st_calls); st_draws = st_verts = st_calls = 0; }
