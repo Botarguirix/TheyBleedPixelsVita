@@ -18,6 +18,11 @@
 - Imágenes del LiveArea en `livearea/`.
 - Release privada **v0.1.0** (solo convertidor; `tools/haz_release.py`), descargada y con la misma huella. Zip personal para otra Vita en `build/release/` (no se sube).
 
+## Release probada en la consola (29-12-2026, .75, 444/222, sin overclock)
+- **v0.1.0 está rota:** compilada con la vitaGL de VitaSDK salen rotos fondos y paredes. El convertidor ya compila vitaGL `ee07531` (`NO_DEBUG=1 NO_SPLASHSCREEN=1`), la misma que se usa aquí.
+- v0.1.1 (en git y en `build/release/`, **sin publicar**): niveles 0-11 con buena imagen. Tramos por debajo de 60: nivel 7 a 58,4 (68 imágenes lentas de 300), 11 a 59,3 (112), 10 con 69 lentas **[CPU-bound en 10 y 11]**.
+- En la .75 quedó instalada la v0.1.1, con tu partida original.
+
 ## Para retomar
 - Sonido, velocidad y recorrido de niveles, subidos al repositorio privado.
 - **Siguiente:** tramo del nivel 7 a 60, cargas de nivel más cortas, mapas 12-16, sonido de oído, controles, vídeos (permiso de ffmpeg).
