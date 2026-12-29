@@ -82,6 +82,10 @@ void game_delay(uint32_t ms);
 void crt_native_init(void);
 void image_native_init(void);
 void particles_native_init(void);
+/* What the Vita version hides or changes in the menus (PC: TBP_VITAUI=1 shows the same). */
+int vita_ui(void);
+void video_native_init(void);        /* Vita: the game's videos with the console's player */
+void batch_video(const void *frame, int w, int h, float alpha);
 int image_packed_number(uint32_t guest_pixels);
 void *image_packed(uint32_t guest_pixels, uint32_t w, uint32_t h, int *indexed);
 void fmod_update(Cpu *c);

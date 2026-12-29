@@ -13,7 +13,7 @@ GEN, RUNTIME, HOST, VITA = ROOT / "artifacts/recomp" / SHA / "gen", ROOT / "reco
 PRIVATE = ROOT / "artifacts/private"  # effects.h: efectos derivados de los del juego, no se suben
 PC_ONLY = {"audio_pc.c", "debug_pc.c", "gl_pc.c", "oracle_pc.c", "platform_pc.c", "sdl_pc.c"}
 LIBS = """-lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShaccCg_stub -lSceKernelDmacMgr_stub -lSceGxm_stub
- -lSceCommonDialog_stub -lSceAppUtil_stub -lSceSysmodule_stub -lSceAppMgr_stub -lSceDisplay_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub
+ -lSceCommonDialog_stub -lSceAppUtil_stub -lSceSysmodule_stub -lSceAvPlayer_stub -lSceAppMgr_stub -lSceDisplay_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub
  -lSceSysmem_stub -lSceLibKernel_stub -lSceKernelThreadMgr_stub -lSceProcessmgr_stub -lScePower_stub -lfreetype -lbz2 -lpng -lz -lstdc++ -lpthread -lm -lgcc -lpthread""".split()
 
 def run(cmd):
@@ -61,7 +61,9 @@ def main():
     run([BIN / "vita-elf-create.exe", elf, velf]); run([BIN / "vita-make-fself.exe", "-c", velf, eboot])
     run([BIN / "vita-mksfoex.exe", "-s", "APP_VER=00.01", "-s", f"TITLE_ID={title}", "-d", "ATTRIBUTE2=12", name, sfo])
     vpk = out / ("tbp_pruebas.vpk" if a.test else "tbp.vpk")
-    run([BIN / "vita-pack-vpk.exe", "-s", sfo, "-b", eboot, vpk])
+    art = ROOT / "work/livearea"  # tools/livearea.py; sin ellas sale el VPK sin imágenes
+    images = [x for f in sorted((art / "sce_sys").rglob("*.*")) for x in ("-a", f"{f}={f.relative_to(art).as_posix()}")]
+    run([BIN / "vita-pack-vpk.exe", "-s", sfo, "-b", eboot, *images, vpk])
     size = run([BIN / "arm-vita-eabi-size.exe", elf]).splitlines()[-1].split()
     print(f"código {int(size[0]) >> 10} KiB, datos {(int(size[1]) + int(size[2])) >> 10} KiB; {vpk} {vpk.stat().st_size >> 10} KiB\nsha256 {hashlib.sha256(vpk.read_bytes()).hexdigest()}")
 

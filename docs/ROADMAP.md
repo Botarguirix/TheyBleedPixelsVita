@@ -31,8 +31,8 @@ Tras H3 conviene una prueba corta en una Vita solo para medir velocidad: Vita3K 
 | Imágenes ligeras para la Vita, con paleta (248 → ~70 MiB) | 🖥️ |
 | Efectos de pantalla separados | 🖥️ versión ligera; falta ver las distorsiones |
 | Reproductor del banco de sonido | 🖥️ comparado con el original en PC; corre en Vita3K, sin escuchar allí |
-| Vídeos en H.264 | ⬜ |
-| Controles y dibujos de botones de Vita | 🖥️ botones básicos; falta la adaptación completa |
+| Vídeos en H.264 | ✅ vistos en la Vita |
+| Controles y dibujos de botones de Vita | ✅ dibujos de Vita y menú sin teclado, vistos en la consola; falta ver L/R jugando |
 | Partidas guardadas | ⬜ |
 | Logros locales | ⬜ |
 | Pantalla de carga e inicial, icono y LiveArea | ⬜ |

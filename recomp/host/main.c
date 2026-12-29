@@ -16,6 +16,13 @@ static uint32_t exit_code;
 static const char *exit_reason = "returned";
 static uint64_t started;
 
+int vita_ui(void) {
+#ifdef __vita__
+    return 1;
+#else
+    static int on = -1; if (on < 0) on = getenv("TBP_VITAUI") != NULL; return on;
+#endif
+}
 static void trace_ring(void) {
     trace("# last guest functions entered (oldest first):");
     for (unsigned k = 0; k < 64; k++) {
@@ -98,6 +105,10 @@ int main(int argc, char **argv) {
     crt_native_init();
     image_native_init();
     particles_native_init();
+    if (vita_ui()) wr32(0x004D2B68u, 0); /* control setup: the cursor starts on the gamepad column, the only one there */
+#ifdef __vita__
+    video_native_init();
+#endif
     gl_init();
     imports_init();
 #ifdef _WIN32

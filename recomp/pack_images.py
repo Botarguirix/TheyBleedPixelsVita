@@ -58,9 +58,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__); p.add_argument("out", type=Path); p.add_argument("--raw", action="store_true")
     p.add_argument("--only", default=""); p.add_argument("--jobs", type=int, default=2); a = p.parse_args()
     root = GAME / "Content"
-    jobs = [(f, (a.out / f.relative_to(root)).with_name(f.name + ".tbt"), a.raw) for f in sorted(root.rglob("*"))
-            if f.suffix.lower() in (".png", ".jpg") and a.only in f.as_posix()]
-    jobs = [j for j in jobs if not j[1].exists()]
+    art = Path(__file__).resolve().parents[1] / "work/vita_art"  # tools/vita_art.py: botones y mando de la Vita
+    jobs = [(art / f.relative_to(root) if (art / f.relative_to(root)).exists() else f, (a.out / f.relative_to(root)).with_name(f.name + ".tbt"), a.raw)
+            for f in sorted(root.rglob("*")) if f.suffix.lower() in (".png", ".jpg") and a.only in f.as_posix()]
+    jobs = [j for j in jobs if not j[1].exists() or (art in j[0].parents and j[1].stat().st_mtime < j[0].stat().st_mtime)]
     with ProcessPoolExecutor(a.jobs) as pool:
         done = []
         for r in pool.map(one, jobs): done.append(r); print(f"{r[2]:5.1f} dB {r[1] / 1e6:5.1f} Mpx {r[0]}", flush=True)

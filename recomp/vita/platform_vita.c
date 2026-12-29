@@ -65,10 +65,11 @@ void gl_context_created(void) {
     clocks(); memory("before the screen");
     screen_w = 960; screen_h = 544;
     vglSetupRuntimeShaderCompiler(SHARK_OPT_FAST, SHARK_ENABLE, SHARK_ENABLE, SHARK_ENABLE);
-    /* Only what is needed: 24 MiB of ordinary memory for vertices and shaders; 8 + 92 of the 112 MiB of video memory
-     * (asking for more than what is left makes the whole request fail); 16 MiB of the third kind. */
+    /* Only what is needed: 40 MiB of ordinary memory for vertices, shaders and overflow; 8 + 92 of the 112 MiB of video memory
+     * (asking for more than what is left makes the whole request fail); almost none of the third kind,
+     * which the video decoder needs (video_vita.c). */
     vglSetDisplayBufferCount(3); vglSetParamBufferSize(8 << 20);
-    vglInitWithCustomSizes(0, 960, 544, 24 << 20, 92 << 20, 16 << 20, 0, SCE_GXM_MULTISAMPLE_NONE);
+    vglInitWithCustomSizes(0, 960, 544, 40 << 20, 92 << 20, 1 << 20, 0, SCE_GXM_MULTISAMPLE_NONE);
     memory("after the screen");
 #ifdef TBP_TEST
     shark_install_log_cb(shader_log);

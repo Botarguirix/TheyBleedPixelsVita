@@ -61,7 +61,9 @@ def _load_natives() -> frozenset[int]:
 NATIVES = _load_natives()
 
 # Code put at the head of an instruction: the blood drawing loop has a native version (host/particles_native.c).
-HOOKS = {0x0044dc30: "    { extern int particles_dispatch(Cpu *c); if (particles_dispatch(c)) return; }",
+# Control setup: "right" does not leave the gamepad column when there is no keyboard (host/main.c, vita_ui).
+HOOKS = {0x004631ff: "    { extern int vita_ui(void); if (vita_ui() && rd32(0x004D2B68u) < 5) goto L_0046324d; }",
+         0x0044dc30: "    { extern int particles_dispatch(Cpu *c); if (particles_dispatch(c)) return; }",
          0x0044ddfe: "    { extern int particles_draw(Cpu *c); if (particles_draw(c)) goto L_0044dfd2; }",
          0x0044dfd2: "#ifndef __vita__\n    { extern void particles_check(Cpu *c); particles_check(c); }\n#endif"}
 

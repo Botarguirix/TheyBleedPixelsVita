@@ -255,14 +255,23 @@ static inline void put(float x, float y, float u, float v, uint32_t k) {
     vtx[nv++] = (Vtx){m.a * x + m.c * y + m.x, m.b * x + m.d * y + m.y, u, v, k};
 }
 typedef struct { float u, v, x, y; } Corner;
+/* Control setup (screen 7) without its keyboard half: what lies wholly right of the gamepad column and
+ * below the title is left out, except the "back" button in the bottom right corner. */
+static int keyboard_half(const Vtx *v) {
+    float left = v[0].x, top = v[0].y;
+    for (int k = 1; k < 4; k++) { if (v[k].x < left) left = v[k].x; if (v[k].y > top) top = v[k].y; }
+    return left > -0.30f && top < 0.76f && !(left > 0.70f && top < -0.70f);
+}
 static void quads(const Corner *q, unsigned n) { /* n corners, 4 per quad */
     room(n, n / 2 * 3);
+    int controls = vita_ui() && rd32(0x0091D4B8u) == 7;
     for (unsigned k = 0; k + 4 <= n; k += 4, q += 4) {
         uint16_t b = (uint16_t)nv, *i = idx + ni;
         put(q[0].x, q[0].y, q[0].u, q[0].v, color); put(q[1].x, q[1].y, q[1].u, q[1].v, color);
         put(q[2].x, q[2].y, q[2].u, q[2].v, color); put(q[3].x, q[3].y, q[3].u, q[3].v, color);
         i[0] = b; i[1] = (uint16_t)(b + 1); i[2] = (uint16_t)(b + 2); i[3] = b; i[4] = (uint16_t)(b + 2); i[5] = (uint16_t)(b + 3);
         ni += 6;
+        if (controls && keyboard_half(vtx + b)) nv -= 4, ni -= 6;
     }
 }
 static void fan(const Corner *q, unsigned n) { /* polygon / triangle fan */
@@ -383,6 +392,34 @@ static void set_color(float r, float g, float b, float a) {
     if (in_begin && (recording || nimm)) fail("color change inside glBegin");
     if (recording) record(OP_COLOR)->a = k; else color = k;
 }
+#ifdef __vita__
+/* A video frame over the whole screen (video_vita.c). The texture points at the player's own picture:
+ * no copy, and the chip turns it into colours. frame NULL = the last one; alpha < 0 = forget it. */
+void batch_video(const void *frame, int w, int h, float alpha) {
+    static GLuint id; static SceGxmTexture *picture; static int ready;
+    if (alpha < 0) { flush(); glFinish(); ready = 0; return; }
+    if (!id) {
+        R(GenTextures)(1, &id); if (id >= MAX_TEX) return;
+        R(ActiveTexture)(GL_TEXTURE0); on_active = 0; R(BindTexture)(GL_TEXTURE_2D, id); on_unit[0] = id;
+        R(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        picture = vglGetGxmTexture(GL_TEXTURE_2D);
+        tex[id] = (Tex){.known = 1}; tex[id].applied = flags_of(&tex[id]); /* set here, not through the driver */
+    }
+    if (frame) {
+        flush();
+        sceGxmTextureInitLinear(picture, frame, SCE_GXM_TEXTURE_FORMAT_YVU420P2_CSC1, (unsigned)w, (unsigned)h, 0);
+        sceGxmTextureSetMinFilter(picture, SCE_GXM_TEXTURE_FILTER_LINEAR); sceGxmTextureSetMagFilter(picture, SCE_GXM_TEXTURE_FILTER_LINEAR);
+        sceGxmTextureSetUAddrMode(picture, SCE_GXM_TEXTURE_ADDR_CLAMP); sceGxmTextureSetVAddrMode(picture, SCE_GXM_TEXTURE_ADDR_CLAMP);
+        ready = 1;
+    }
+    if (!ready) return;
+    uint32_t keep_texture = bound[0], keep_color = color, keep_program = want.program;
+    static const Corner whole[4] = {{0, 0, 0, 0}, {1, 0, 1280, 0}, {1, 1, 1280, 720}, {0, 1, 0, 720}};
+    bound[0] = id; color = 0x00FFFFFFu | (uint32_t)unorm(alpha) << 24; want.program = 0;
+    quads(whole, 4); flush();
+    bound[0] = keep_texture; color = keep_color; want.program = keep_program;
+}
+#endif
 E(Color3f) { set_color(F(0), F(1), F(2), 1); DONE(3); }
 E(Color4f) { set_color(F(0), F(1), F(2), F(3)); DONE(4); }
 E(Translatef) { st_calls++; float x = F(0), y = F(1); if (recording) { Op *o = record(OP_TRANSLATE); o->f[0] = x; o->f[1] = y; } else translate(x, y); DONE(3); }

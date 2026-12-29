@@ -4,3 +4,7 @@
 0049a910  memset (CRT de MSVC)
 00437cc0  LodePNG: abrir un PNG (image_native.c)
 00439ad0  cargar una imagen, PNG o JPG (image_native.c)
+0047a6c0  video: abrir (vita/video_vita.c)
+0047a8a0  video: avanzar
+0047a9f0  video: dibujar
+0047ab40  video: cerrar

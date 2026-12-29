@@ -30,6 +30,8 @@ La carpeta del juego se cambia con la variable `TBP_GAME`. Solo se lee.
 | `recomp/host/image_native.c` | Abre los PNG con libpng y, si existen, las imágenes convertidas (sin pasar por la memoria del juego) |
 | `artifacts/private/effects.h` | **No se sube** (deriva de los efectos del juego). Efectos de pantalla reescritos: un texto para PC y Vita, versión ligera y con distorsiones |
 | `recomp/pack_images.py` | Convierte las imágenes a paleta de 256 colores (`.tbt`); `--raw` las deja exactas para comparar |
+| `recomp/pack_videos.py`, `recomp/vita/video_vita.c` | Vídeos a H.264 960×544 (con ffmpeg) y reproductor de la consola en lugar del Theora del juego |
+| `tools/livearea.py` | Imágenes del LiveArea desde `work/livearea/` (no se suben) |
 | `recomp/vita/` | Lo propio de la Vita: pantalla, reloj, mando, medidas |
 | `recomp/build_vita.py` | Hace el VPK de jugar y, con `--test`, el de pruebas |
 | `recomp/host/sdl_pc.c` | Ventana, teclas y mando en el PC |
@@ -41,6 +43,8 @@ La carpeta del juego se cambia con la variable `TBP_GAME`. Solo se lee.
 python recomp/pack_images.py work/packed --jobs 2
 python recomp/pack_sound.py                      # work/sonido/sound.tbs
 python tools/prepara_datos.py work/vita3k/fs/ux0/data/theybleedpixels/game work/packed
+python recomp/pack_videos.py work/vita3k/fs/ux0/data/theybleedpixels/game/video
+python tools/livearea.py                         # si están los cuatro dibujos en work/livearea/
 python recomp/build_vita.py --test --jobs 2     # sin --test, el de jugar
 pwsh tools/vita3k.ps1 -Segundos 45 -Teclas "300:cross,360:cross" -Fotos "290,500"
 ```
@@ -57,7 +61,9 @@ Programa y datos fijos 0x00400000–0x0257F000 (33 MiB); hilo 0x02580000; montó
 - Dos imágenes (50×44 y tres lienzos de vídeo) se crean con memoria sin inicializar, también en el original: su contenido cambia entre partidas.
 - Las instrucciones MMX/SSE2 no se traducen. Solo se usan si el procesador dice tenerlas, y el nuestro responde que no.
 - El programa toma la hora del reloj para una clave interna: en las pruebas se fija la fecha.
-- Los vídeos (Theora) se descodifican con el código traducido: lento. En la Vita serán H.264.
+- Los vídeos del juego son Theora: en la Vita se cambian las cuatro funciones de su reproductor (0047a6c0 abrir, 0047a8a0 avanzar, 0047a9f0 dibujar, 0047ab40 cerrar). El juego abre la introducción al arrancar y la avanza después: el reproductor no empieza hasta entonces. En Vita3K, `sceAvPlayerCurrentTime` da cifras falsas: se cuenta por reloj.
+- En la versión de pruebas las pulsaciones automáticas van en `pad.txt` (`keys.txt` solo vale en PC).
+- «Control Setup» es la pantalla 7 (`0x91d4b8`, función 0x4626b0; entrada en 0x462e20). Casillas 0-4 del mando y 5-15 del teclado; cursor en `0x4d2b68`. Los rótulos van pintados en `scr_06_optionsback.jpg`.
 - `TBP_NOVIDEO=1` salta los vídeos (solo pruebas). `TBP_RES=960x544` dibuja al tamaño de la Vita.
 - El juego cambia de índices de 16 a 32 bits en la sangre: la capa acepta los dos.
 

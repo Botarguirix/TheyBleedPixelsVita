@@ -2,6 +2,15 @@
 
 **28-12-2026 · sonido hecho (parte de H4) y primera prueba en una Vita: arranca, llega al Prólogo y va a 60 fps en el tutorial, también con sangre.**
 
+## Vídeos, LiveArea y controles de la Vita (29-12-2026)
+
+- Vídeos en la .75 (444/222 MHz, sin overclock): introducción vista, saltable, 30 imágenes/s y el juego a 59,9 fps. En sus primeros 5 s llegan pocas imágenes porque el original las tiene así (cuadros repetidos): no es un fallo.
+- El decodificador pide memoria contigua (3, 11 y 1 MiB): la vitaGL reserva 1 MiB de ella en vez de 16, y 40 MiB de memoria normal. Libre tras arrancar: 141 MiB de usuario, 12 MiB de vídeo, 25 MiB contigua (10 MiB durante un vídeo).
+- `tools/vita_art.py`: PS Vita en pixel art en la carga y en «Control Setup», «gamepad» cambiado por «PS Vita», L1/L2/R1/R2 por L/R. Las imágenes quedan en `work/`; `pack_images.py` las usa. Botones PlayStation: los trae el juego.
+- Vistos en la consola: vídeo y pantalla de carga. «Control Setup» y los botones de PlayStation también. Sin ver: L/R, transición de página en consola, un vídeo entero, el sonido de oído.
+- Columna «Keyboard» de «Control Setup» quitada (visto en Vita3K y en la .75): no se dibuja (`gl_batch.c`), el cursor arranca en «Attack» y no pasa a la derecha (`lifter.py`, 4631ff) y el fondo se repinta (`vita_art.py`). En el PC, `TBP_VITAUI=1` enseña lo mismo.
+- `work/videos/` va en `ux0:data/theybleedpixels/game/video/`. Instalados en la .75 los dos VPK; partida del usuario comprobada. El fondo nuevo y los dos `eboot.bin` están en la .75; el turno quedó libre.
+
 ## Para retomar
 - Sonido, velocidad y recorrido de niveles, subidos al repositorio privado.
 - **Siguiente:** tramo del nivel 7 a 60, cargas de nivel más cortas, mapas 12-16, sonido de oído, controles, vídeos (permiso de ffmpeg).
