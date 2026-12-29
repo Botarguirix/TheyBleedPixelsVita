@@ -57,6 +57,7 @@ Tras H3 conviene una prueba corta en una Vita solo para medir velocidad: Vita3K 
 ## Builds
 | Fecha | VPK (SHA-256) | RAM pico | VRAM pico | Audio | Núcleos 0/1/2/3 | fps | Relojes | Dónde se vio |
 |---|---|---|---|---|---|---|---|---|
+| 29-12-2026 | niveles (jugar `ebf9e14d…`, pruebas `bdc6d8fe…`) | 158 MiB libres de usuario | 100 de 112 MiB (12 libres) | 0,31–0,73 ms | audio en el 2; resto sin medir | **59,9 en 1-6 y 8-10; 7: 59,1 en un tramo; 11: 37,6** | 444/222 (sin overclock) | Vita 75 |
 | 28-12-2026 | sangre nativa (jugar `4d7aabd9…`, pruebas `89f6eb42…`) | 158 MiB libres de usuario | 100 de 112 MiB (12 libres) | 0,31–0,50 ms | audio en el 2; resto sin medir | **59,9 en tutorial y sangre** | 444/222 (sin overclock) | Vita 75 |
 | 28-12-2026 | pruebas, efectos por recuadro (jugar `cd4c0c4d…`, pruebas `ddddbb4d…`) | 158 MiB libres de usuario | 100 de 112 MiB (12 libres) | 0,31 ms | audio en el 2; resto sin medir | **60 quieto; 55,8 al golpear** | 444/222 (sin overclock) | Vita 75 |
 | 28-12-2026 | pruebas `62546789…` (datos reducidos) | 158 MiB libres de usuario | 100 de 112 MiB (12 libres) | 0,31–0,47 ms | audio en el 2; resto sin medir | **54,4 en el Prólogo** | 444/222 (sin overclock) | Vita 75 |

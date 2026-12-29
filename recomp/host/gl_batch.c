@@ -72,6 +72,32 @@ static void tex_size(uint32_t t, uint32_t bytes) {
     if (t >= MAX_TEX) return;
     tex_total += bytes - tex_bytes[t]; tex_bytes[t] = bytes; if (tex_total > tex_peak) tex_peak = tex_total;
 }
+/* The frame around each level is a whole-screen picture that is empty in the middle: the chip would
+ * still blend every one of those points. The empty rectangle, as texture coordinates. */
+static struct { uint32_t tex; float box[4]; } hole[8];
+static void find_hole(uint32_t t, const uint8_t *rgba, const uint8_t *index, int w, int h) {
+    for (int k = 0; k < 8; k++) if (hole[k].tex == t) hole[k].tex = 0;
+    if (!rgba || !t || w < 1024 || h < 512) return;
+    /* the largest empty rectangle: column heights row by row, and a stack of the ones still growing */
+    static int tall[2048], from[2049], high[2049];
+    if (w > 2048) return;
+    memset(tall, 0, (size_t)w * sizeof *tall);
+    int x0 = 0, x1 = 0, y0 = 0, y1 = 0, best = 0;
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) tall[x] = rgba[index ? (size_t)index[(size_t)y * w + x] * 4 + 3 : ((size_t)y * w + x) * 4 + 3] ? 0 : tall[x] + 1;
+        for (int x = 0, n = 0; x <= w; x++) {
+            int v = x < w ? tall[x] : 0, start = x;
+            while (n && high[n - 1] >= v) { n--; start = from[n]; if (high[n] * (x - start) > best) { best = high[n] * (x - start); x0 = start; x1 = x - 1; y0 = y - high[n] + 1; y1 = y; } }
+            from[n] = start; high[n++] = v;
+        }
+    }
+    if (best < w * h / 6) return;
+    for (int k = 0; k < 8; k++) if (!hole[k].tex) { /* two points in, where filtering cannot reach the frame */
+        hole[k].tex = t; hole[k].box[0] = (float)(x0 + 2) / w; hole[k].box[1] = (float)(y0 + 2) / h;
+        hole[k].box[2] = (float)(x1 - 1) / w; hole[k].box[3] = (float)(y1 - 1) / h;
+        trace("texture %u: empty inside %d..%d x %d..%d", t, x0, x1, y0, y1); return;
+    }
+}
 static uint32_t stride(int w) { return ((uint32_t)w + 7) & ~7u; }
 static uint32_t bound[4], unit;                  /* textures of the game, per unit */
 static Key want = {.src = GL_ONE, .dst = GL_ZERO}, batch;
@@ -110,12 +136,15 @@ static void driver_target(uint32_t t) { if (on_target != t) { R(BindFramebuffer)
 
 #if defined(__vita__) && defined(TBP_TEST)
 extern int perf_mode; extern uint64_t perf_draw_us;
+unsigned perf_worst[8]; static unsigned perf_t[3]; /* after target, program, buffers */
+#define PERF_STEP(k) perf_t[k] = (unsigned)(platform_ticks_us() - perf_t0); /* slowest draw:: us, program, vertices, box area %, texture */
 #define PERF_BEGIN uint64_t perf_t0 = platform_ticks_us();
 #define PERF_END perf_draw_us += platform_ticks_us() - perf_t0;
 #else
 enum { perf_mode = 0 };
 #define PERF_BEGIN
 #define PERF_END
+#define PERF_STEP(k)
 #endif
 #if defined(__vita__) && defined(TBP_TEST)
 static void trace_draw(void); /* one frame's draw list, to see what fills the screen */
@@ -149,23 +178,41 @@ static int split_screen(const float box[4]) {
     }
     return 1;
 }
+/* A very faint additive veil over the backgrounds, several screens of blending for almost nothing to
+ * see, is the one thing the Vita leaves out (PC: TBP_NOHAZE=1 shows the same). */
+static int faint_veil(void) {
+#ifndef __vita__
+    static int on = -1; if (on < 0) on = getenv("TBP_NOHAZE") != NULL; if (!on) return 0;
+#endif
+    if (batch.program || batch.dst != GL_ONE || (vtx[0].color >> 24) > 0x1a) return 0;
+    float area = 0; /* in screens */
+    for (unsigned k = 0; k + 3 <= ni; k += 3) { const Vtx *a = &vtx[idx[k]], *b = &vtx[idx[k + 1]], *d = &vtx[idx[k + 2]];
+        area += fabsf((b->x - a->x) * (d->y - a->y) - (d->x - a->x) * (b->y - a->y)) / 8.0f; }
+    return area > 2;
+}
 static void flush(void) {
     if (!ni) return;
+    if (faint_veil()) { nv = ni = 0; return; }
     PERF_BEGIN
     driver_target(batch.target);
+    PERF_STEP(0)
     float box[4]; int split = 0;
     if (batch.program) { /* a screen effect: the costly shader only where a distortion is, the light one elsewhere */
         if (effect_box(batch.program, box)) split = split_screen(box);
         effect_program(batch.program, split ? V_CALM : V_AUTO);
     } else driver_program(0);
+    if (!batch.program && batch.src == GL_SRC_ALPHA && batch.dst == GL_ONE_MINUS_SRC_ALPHA)
+        for (int k = 0; k < 8; k++) if (batch.texture && hole[k].tex == batch.texture) { if (split_screen(hole[k].box)) ni -= 6; break; }
     if (batch.program) for (unsigned u = 1; u < 4; u++) driver_texture(u, bound[u]);
     driver_texture(0, batch.texture);
+    PERF_STEP(1)
 #if defined(__vita__) && defined(TBP_TEST)
     if (frame_count == 1700) trace_draw();
 #endif
     if (on_src != batch.src || on_dst != batch.dst) { R(BlendFunc)(batch.src, batch.dst); on_src = batch.src; on_dst = batch.dst; }
     R(BufferData)(GL_ARRAY_BUFFER, (ptrdiff_t)(nv * sizeof(Vtx)), vtx, GL_STREAM_DRAW);
     R(BufferData)(GL_ELEMENT_ARRAY_BUFFER, (ptrdiff_t)(ni * 2), idx, GL_STREAM_DRAW);
+    PERF_STEP(2)
     R(VertexAttribPointer)(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)0);
     R(VertexAttribPointer)(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)8);
     R(VertexAttribPointer)(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vtx), (void *)16);
@@ -175,6 +222,11 @@ static void flush(void) {
         if (split) { effect_program(batch.program, V_AUTO); R(DrawElements)(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (void *)((uintptr_t)(ni - 6) * 2)); }
     }
     if (perf_mode == 2) glDisable(GL_SCISSOR_TEST);
+#if defined(__vita__) && defined(TBP_TEST)
+    { unsigned took = (unsigned)(platform_ticks_us() - perf_t0);
+      if (took > perf_worst[0]) { float box[4] = {0, 0, 0, 0}; if (batch.program) effect_box(batch.program, box); int area = box[2] > box[0] ? (int)((box[2] - box[0]) * (box[3] - box[1]) * 100) : 0;
+          perf_worst[0] = took; perf_worst[1] = batch.program; perf_worst[2] = (unsigned)nv; perf_worst[3] = (unsigned)area; perf_worst[4] = batch.texture; perf_worst[5] = batch.target; perf_worst[6] = perf_t[0]; perf_worst[7] = perf_t[2]; } }
+#endif
     st_draws++; st_verts += nv; nv = ni = 0;
     PERF_END
 }
@@ -375,8 +427,11 @@ static uint32_t select_texture(void) {
 }
 /* A converted picture (image_native.c) for the bound texture; 0 = the pixels are ordinary ones. */
 static int packed_upload(uint32_t t, uint32_t pixels, int w, int h) {
+    uint64_t began = platform_ticks_us();
     int indexed = 0; uint8_t *px = image_packed(pixels, (uint32_t)w, (uint32_t)h, &indexed);
     if (!px) return 0;
+    uint64_t was_read = platform_ticks_us();
+    find_hole(t, px, indexed ? px + 1024 : NULL, w, h);
     if (!indexed) R(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
     else {
 #ifdef __vita__
@@ -387,6 +442,7 @@ static int packed_upload(uint32_t t, uint32_t pixels, int w, int h) {
         R(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, full); free(full);
 #endif
     }
+    trace("picture %dx%d: read %u us, to the chip %u us", w, h, (unsigned)(was_read - began), (unsigned)(platform_ticks_us() - was_read));
     tex_size(t, stride(w) * (uint32_t)h * (indexed ? 1 : 4) + (indexed ? 1024 : 0)); free(px); return 1;
 }
 E(TexImage2D) {
@@ -397,6 +453,7 @@ E(TexImage2D) {
     if (!U(8)) { DONE(9); return; } /* created when it becomes a canvas or gets its first pixels */
 #endif
     if (!packed_upload(t, U(8), w, h)) {
+        find_hole(t, U(8) && U(6) == GL_RGBA && U(7) == GL_UNSIGNED_BYTE && !I(1) ? P(8) : NULL, NULL, w, h);
         R(TexImage2D)(GL_TEXTURE_2D, I(1), I(2), w, h, 0, U(6), U(7), P(8));
         tex_size(t, stride(w) * (uint32_t)h * (U(6) == GL_RGBA ? 4 : 1));
     }

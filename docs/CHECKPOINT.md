@@ -3,8 +3,8 @@
 **28-12-2026 · sonido hecho (parte de H4) y primera prueba en una Vita: arranca, llega al Prólogo y va a 60 fps en el tutorial, también con sangre.**
 
 ## Para retomar
-- H3 está subido al repositorio privado (`e31d35e`). El sonido **no tiene commit** todavía.
-- **Siguiente:** commit (pedir permiso), datos completos por FTP, menú y niveles en la consola, sonido de oído, vídeos.
+- Sonido, velocidad y recorrido de niveles, subidos al repositorio privado.
+- **Siguiente:** nivel 11 a 60, cargas más cortas, sonido de oído, controles, vídeos (permiso de ffmpeg).
 - Grabación de una partida en el PC: `work/capturas/sonido_prueba.wav`. Falta que el usuario la escuche.
 - Permiso pendiente: descargar ffmpeg para los vídeos (BtbN/FFmpeg-Builds, 163 MB).
 - Turnos: antes de tocar una consola, `../VitaTurnos/turnos.sh` y `vita_reserva.sh`. La consola 75 quedó libre.
@@ -32,6 +32,16 @@
 - El lifter pone los enganches (`HOOKS` en `lifter.py`); las unidades ya generadas se editaron a mano igual.
 - Quedan dos tirones de carga: ~0,35 s al entrar en el nivel y ~0,05 s al reiniciar la sala.
 - Archivos de control en la consola: `pad.txt` y `novid.txt` (el agente borra con retraso los nombres que ya se tiraron a la papelera).
+
+## Datos completos y recorrido de niveles (29-12-2026, consola 75, 444/222, sin overclock)
+- Datos completos copiados (434 MiB, 375 archivos, tamaños verificados) en `ux0:data/theybleedpixels/game`. FTP de VitaShell, ~1,8 MiB/s.
+- Entradas 0 a 11 del menú cargan y se juegan en el PC y en la consola, sin fallos. Los mapas 12 a 16 no salen por ese menú (probablemente en Extras): sin probar.
+- En la consola: niveles 1-6 y 8-10 a 59,9 fps; **7: un tramo a 59,1** (era 57,2) [GPU-bound, muchas capas de fondo]; **11: 37,6 fps** [CPU-bound, 19 ms de juego, unas 18.000 esquinas: efecto rosa decorativo, partículas pintadas de una en una]. **Pendiente.**
+- Cambios: recorrido de huecos de partículas en C; cuentas dentro del código en `unit_001/002/005`; no se pinta el hueco transparente del marco; **en la Vita se quita la lluvia tenue del nivel 7** (`faint_veil` en `gl_batch.c`; en el PC, `TBP_NOHAZE=1`).
+- El parón al morir (~0,55 s) y la carga de nivel (1-1,5 s): cada imagen grande tarda ~0,25 s en leerse y ~0,13 s en pasar a la memoria de vídeo; las mayores, más de 2 s en total. **Pendiente**, con margen de mejora.
+- El juego guarda puntos de control en la consola (`save/savedata/checkpoint*.bin`); falta probar que se retoman.
+- La versión de jugar arranca y llega al menú sin vídeos.
+- Trampas: el agente reanuda una copia anterior y la da por buena (usar `--transfer-state` distinto cada vez y comprobar descargando); sin `novid.txt` las pulsaciones automáticas llegan a destiempo.
 
 ## Instalar en consola
 - El instalador del agente falló con los 436 MiB de datos dentro del VPK (código -4 a los ~307 MiB). Con 127 MiB fue bien.

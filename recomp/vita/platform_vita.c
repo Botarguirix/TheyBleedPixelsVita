@@ -124,9 +124,10 @@ void host_frame(Cpu *c) {
     if (frame_t0) { uint64_t w = now - frame_t0; work_us += w; if (w > worst_us) worst_us = w; }
 #ifdef TBP_TEST
     /* the slow pictures one by one, written with the next report so the writing does not add to them */
-    static struct { unsigned frame, work, draw; } slow[300]; static int nslow, late; static uint64_t draw_seen;
+    extern unsigned perf_worst[8]; static struct { unsigned frame, work, draw, worst[8]; } slow[300]; static int nslow, late; static uint64_t draw_seen;
     { uint64_t d = perf_draw_us - draw_seen, w = frame_t0 ? now - frame_t0 : 0; draw_seen = perf_draw_us;
-      if (w > 15500 && frame_count > 330) { late++; if (nslow < 300) { slow[nslow].frame = (unsigned)frame_count; slow[nslow].work = (unsigned)w; slow[nslow].draw = (unsigned)d; nslow++; } } }
+      if (w > 15500 && frame_count > 330) { late++; if (nslow < 300) { slow[nslow].frame = (unsigned)frame_count; slow[nslow].work = (unsigned)w; slow[nslow].draw = (unsigned)d; memcpy(slow[nslow].worst, perf_worst, sizeof perf_worst); nslow++; } }
+      perf_worst[0] = 0; }
 #endif
     batch_frame_stats(line, sizeof line);
     if (frame_count % 300 == 0) {
@@ -140,7 +141,7 @@ void host_frame(Cpu *c) {
         perf_draw_us = perf_sleep_us = 0;
         draw_seen = 0;
         trace("frame %llu: %d slow pictures (over 15.5 ms) in these 300", frame_count, late);
-        for (int k = 0; k < nslow; k++) trace("slow %u: %u us, draw %u", slow[k].frame, slow[k].work, slow[k].draw);
+        for (int k = 0; k < nslow; k++) trace("slow %u: %u us, draw %u, worst %u prog %u verts %u box %u%% tex %u target %u, target ready at %u, data ready at %u", slow[k].frame, slow[k].work, slow[k].draw, slow[k].worst[0], slow[k].worst[1], slow[k].worst[2], slow[k].worst[3], slow[k].worst[4], slow[k].worst[5], slow[k].worst[6], slow[k].worst[7]);
         nslow = late = 0;
         /* From frame 1800, with the scene still: 600 frames of each experiment (perf.txt turns them on). */
         static int experiments = -1; if (experiments < 0) experiments = host_test_file("perf.txt");

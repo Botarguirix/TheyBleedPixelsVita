@@ -29,6 +29,9 @@ void particles_check(Cpu *c) { /* after the translated loop */
 }
 #endif
 
+/* Head of the translated dispatcher: 1 = done. */
+int particles_dispatch(Cpu *c) { dispatch(c); return 1; }
+
 /* Called at the head of the translated loop: 1 = done, skip it. */
 int particles_draw(Cpu *c) {
     if (!the_fpu_mode(c)) return 0;
