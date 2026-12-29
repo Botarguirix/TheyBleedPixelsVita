@@ -97,6 +97,7 @@ int main(int argc, char **argv) {
     guest_register(t123_lifted, t123_lifted_count);
     crt_native_init();
     image_native_init();
+    particles_native_init();
     gl_init();
     imports_init();
 #ifdef _WIN32
@@ -105,7 +106,7 @@ int main(int argc, char **argv) {
     static Cpu cpu;
     thread_environment(&cpu);
 #ifdef __vita__
-    if (host_test_file("novideo.txt")) wr32(0x004D248Cu, 0);
+    if (host_test_file("novid.txt")) wr32(0x004D248Cu, 0);
 #endif
     if (getenv("TBP_NOVIDEO")) wr32(0x004D248Cu, 0); /* test only: the game's own "videos on" flag */
     started = platform_ticks_us();

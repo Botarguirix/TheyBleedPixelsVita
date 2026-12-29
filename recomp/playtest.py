@@ -19,6 +19,6 @@ if "--unlocked" in sys.argv:  # partida inventada con todos los niveles abiertos
         + w(11, *[0] * 11) + w(17, *[0] * 17) + w(11, *[0] * 11) + w(20, *[2] * 20))
 for f in d.glob("frame-*.bmp"): f.unlink()
 r = subprocess.run([str(OUT / "tbp_host.exe"), str(GAME / "They Bleed Pixels PC.exe"), str(GAME), "save"], cwd=d, capture_output=True,
-                   text=True, timeout=3000 if original else 400, env=dict(ENV, TBP_HIDDEN="1", TBP_FAST="1", TBP_FRAMES=a[1], TBP_SHOTS=a[2], TBP_KEYS=a[3], TBP_HASH="hash.txt",
+                   text=True, timeout=3000 if original else 400, env=dict(ENV, TBP_SOUND=str(ROOT / "work/sonido/sound.tbs"), TBP_MUTE="1", TBP_HIDDEN="1", TBP_FAST="1", TBP_FRAMES=a[1], TBP_SHOTS=a[2], TBP_KEYS=a[3], **({} if os.environ.get("TBP_PROFILE") else {"TBP_HASH": "hash.txt"}),
                    **({"TBP_ORACLE": str(UNICORN / "lib/unicorn.dll")} if original else {})))
 print(a[0], r.returncode, r.stdout.strip()[-300:], r.stderr.strip()[-300:])

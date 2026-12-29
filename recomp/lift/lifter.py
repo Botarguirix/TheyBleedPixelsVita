@@ -60,6 +60,10 @@ def _load_natives() -> frozenset[int]:
 
 NATIVES = _load_natives()
 
+# Code put at the head of an instruction: the blood drawing loop has a native version (host/particles_native.c).
+HOOKS = {0x0044ddfe: "    { extern int particles_draw(Cpu *c); if (particles_draw(c)) goto L_0044dfd2; }",
+         0x0044dfd2: "#ifndef __vita__\n    { extern void particles_check(Cpu *c); particles_check(c); }\n#endif"}
+
 
 def fn_name(va: int) -> str:
     return f"f_{va:08x}"
@@ -148,6 +152,8 @@ class Lifter:
 
     # -- control flow helpers ---------------------------------------------------------------
     def call_expr(self, target: int) -> str:
+        if target == 0x004a7d60:  # MSVC __ftol2: a native replacement (guest.c)
+            return "x87_ftol2(c);"
         if target in self.lifted and target not in NATIVES:
             return f"{fn_name(target)}(c);"
         return f"guest_call(c, 0x{target:08x}u);"
@@ -615,6 +621,8 @@ class Lifter:
                 result.faults[va] = f"{text} ({exc})"
                 body = f'guest_fault(c, 0x{va:08x}u, "unsupported: {text}");'
             lines.append(f"L_{va:08x}: /* {text} */")
+            if va in HOOKS:
+                lines.append(HOOKS[va])
             lines.append(f"    {body}")
             nxt = va + ins.size
             following = addresses[i + 1] if i + 1 < len(addresses) else None

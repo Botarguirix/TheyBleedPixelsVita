@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Reúne en una carpeta los archivos de tu copia que necesita la Vita: prepara_datos.py <destino> [imágenes convertidas]
+Si existe work/sonido/sound.tbs (recomp/pack_sound.py), lo copia también.
 Las imágenes van convertidas (recomp/pack_images.py) y se enlazan sin duplicar disco cuando se puede."""
 import os, shutil, sys
 from pathlib import Path
@@ -19,4 +20,7 @@ for f in (GAME / "Content").rglob("*"):
     if f.suffix.lower() in (".bin", ".ttf", ".txt", ".data"): put(f, dst / f.relative_to(GAME))
 if packed:
     for f in packed.rglob("*.tbt"): put(f, dst / "packed" / f.relative_to(packed), True)
+sound = Path(__file__).resolve().parents[1] / "work/sonido/sound.tbs"
+if sound.exists(): put(sound, dst / "sound.tbs", True)
+else: print("sin sonido: falta", sound)
 print(sum(f.stat().st_size for f in dst.rglob("*") if f.is_file()) >> 20, "MiB en", dst)

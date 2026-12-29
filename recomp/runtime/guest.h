@@ -440,6 +440,19 @@ static inline void x87_arith_inl(Cpu *c, int op, unsigned dst, x87_t src, int po
             r = x87_round24_slow(c, r);
         x87_set_st(c, dst, r);
         if (pop) x87_pop(c);
+    } else if (__builtin_expect((c->fpu.cw & 0x0F00) == 0x0200 && c->fpu.host_rc == 0, 1)) {
+        /* 53-bit precision, round to nearest (CW 027F, what this game runs in): a plain double operation */
+        double da = (double)x87_st(c, dst), db = (double)src, r;
+        switch (op) {
+        case X87_ADD: r = da + db; break;
+        case X87_SUB: r = da - db; break;
+        case X87_SUBR: r = db - da; break;
+        case X87_MUL: r = da * db; break;
+        case X87_DIV: r = da / db; break;
+        default: r = db / da; break;
+        }
+        x87_set_st(c, dst, r);
+        if (pop) x87_pop(c);
     } else {
         x87_arith_slow(c, op, dst, src, pop);
     }
@@ -458,6 +471,7 @@ void x87_fst_m32(Cpu *c, uint32_t a, int pop);
 void x87_fst_m64(Cpu *c, uint32_t a, int pop);
 void x87_arith(Cpu *c, int op, unsigned dst, x87_t src, int pop);
 #endif
+void x87_ftol2(Cpu *c);                     /* the MSVC __ftol2 helper at 0x4a7d60, with its ret */
 void x87_compare(Cpu *c, x87_t b, int pops, int unordered_ok);   /* st0 vs b -> C0 C2 C3 */
 void x87_comi(Cpu *c, unsigned i, int pop);                      /* fcomi/fucomi -> EFLAGS */
 void x87_fxch(Cpu *c, unsigned i);

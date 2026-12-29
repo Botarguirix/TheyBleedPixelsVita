@@ -40,9 +40,42 @@ int host_scripted_event(void *out) {
         }
     return 0;
 }
+#ifdef _WIN32
+/* TBP_PROFILE=from:to  samples where the game thread is, between those frames, into profile.txt. */
+#include <windows.h>
+static HANDLE prof_main; static volatile int prof_on;
+static DWORD WINAPI prof_thread(LPVOID unused) {
+    (void)unused; FILE *f = fopen("profile.txt", "w"); if (!f) return 0;
+    LARGE_INTEGER hz, a, b; QueryPerformanceFrequency(&hz);
+    for (;;) {
+        QueryPerformanceCounter(&a); do QueryPerformanceCounter(&b); while (b.QuadPart - a.QuadPart < hz.QuadPart / 10000);
+        if (prof_on < 0) break;
+        if (!prof_on) continue;
+        CONTEXT c = {0}; c.ContextFlags = CONTEXT_CONTROL;
+        if (SuspendThread(prof_main) == (DWORD)-1) continue;
+        DWORD64 ip = GetThreadContext(prof_main, &c) ? c.Rip : 0; ResumeThread(prof_main);
+        HMODULE m = NULL; char name[260] = "?";
+        if (ip && GetModuleHandleExA(6 /* from address, no reference */, (LPCSTR)ip, &m)) GetModuleFileNameA(m, name, sizeof name);
+        const char *base = strrchr(name, '\\'); fprintf(f, "%s %llx\n", base ? base + 1 : name, (unsigned long long)(ip - (DWORD64)m));
+    }
+    fclose(f); return 0;
+}
+static void profile_frame(void) {
+    static int from = -1, to; static HANDLE t;
+    if (from < 0) { const char *e = getenv("TBP_PROFILE"); from = 0; if (e) sscanf(e, "%d:%d", &from, &to); }
+    if (!from) return;
+    if (frame_count == (unsigned)from) {
+        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &prof_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
+        prof_on = 1; t = CreateThread(NULL, 0, prof_thread, NULL, 0, NULL);
+    } else if (frame_count == (unsigned)to && t) { prof_on = -1; WaitForSingleObject(t, 5000); }
+}
+#else
+static void profile_frame(void) {}
+#endif
 void host_frame(Cpu *c) {
     static uint64_t t0; static char line[128];
     frame_count++;
+    profile_frame();
     hash_frame();
     gl_frame_stats(line, sizeof line);
     if (frame_count % 300 == 0) {

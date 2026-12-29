@@ -11,7 +11,7 @@ SHA = "59c1be46135ef47f9ebbc87f78b2a3145c1ce9cda4ef4742d8745afb0812b478"
 SDK = Path(os.environ.get("VITASDK", "C:/vitasdk")); BIN = SDK / "bin"
 GEN, RUNTIME, HOST, VITA = ROOT / "artifacts/recomp" / SHA / "gen", ROOT / "recomp/runtime", ROOT / "recomp/host", ROOT / "recomp/vita"
 PRIVATE = ROOT / "artifacts/private"  # effects.h: efectos derivados de los del juego, no se suben
-PC_ONLY = {"debug_pc.c", "gl_pc.c", "oracle_pc.c", "platform_pc.c", "sdl_pc.c"}
+PC_ONLY = {"audio_pc.c", "debug_pc.c", "gl_pc.c", "oracle_pc.c", "platform_pc.c", "sdl_pc.c"}
 LIBS = """-lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShaccCg_stub -lSceKernelDmacMgr_stub -lSceGxm_stub
  -lSceCommonDialog_stub -lSceAppUtil_stub -lSceSysmodule_stub -lSceAppMgr_stub -lSceDisplay_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub
  -lSceSysmem_stub -lSceLibKernel_stub -lSceKernelThreadMgr_stub -lSceProcessmgr_stub -lScePower_stub -lfreetype -lbz2 -lpng -lz -lstdc++ -lpthread -lm -lgcc -lpthread""".split()
@@ -41,7 +41,9 @@ def main():
     common = ["-std=gnu11", a.opt, "-frounding-math", "-fno-strict-aliasing", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
               "-mtune=cortex-a9", "-mfpu=neon", f"-I{RUNTIME}"]
     header = RUNTIME / "guest.h"
-    tasks = [(s, common_dir / (s.stem + ".o"), common + ["-w", f"-I{GEN}"], [header, GEN / "lifted.h"]) for s in [*sorted(GEN.glob("unit_*.c")), GEN / "table.c"]]
+    # Unidades 7 y 8: partículas (sangre). Con las cuentas x87 dentro, sin una llamada por cada una; en todas, el programa crece demasiado.
+    hot = {"unit_007", "unit_008"}
+    tasks = [(s, common_dir / (s.stem + ".o"), common + ["-w", f"-I{GEN}"] + (["-DT123_X87_INLINE_BIG"] if s.stem in hot else []), [header, GEN / "lifted.h"]) for s in [*sorted(GEN.glob("unit_*.c")), GEN / "table.c"]]
     host = [s for s in sorted(HOST.glob("*.c")) if s.name not in PC_ONLY] + sorted(VITA.glob("*.c")) + [RUNTIME / "guest.c"]
     flags = common + ["-Wall", "-Wextra", "-Wno-unused-function", f"-I{HOST}", f"-I{PRIVATE}", f"-I{SDK / 'arm-vita-eabi/include/freetype2'}"] + (["-DTBP_TEST"] if a.test else [])
     tasks += [(s, host_dir / (s.stem + ".o"), flags, [header, *HOST.glob("*.h"), *PRIVATE.glob("*.h")]) for s in host]

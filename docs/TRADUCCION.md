@@ -22,7 +22,9 @@ La carpeta del juego se cambia con la variable `TBP_GAME`. Solo se lee.
 |---|---|
 | `recomp/analysis`, `recomp/lift`, `recomp/runtime` | Traductor de Touhou123Vita (MIT, ver `licencias/`) adaptado a este juego |
 | `recomp/host/kernel32.c`, `sdl.c`, `ttf.c`, `steam.c` | Lo que el juego pide a Windows, SDL, letras y Steam (sin Steam: partidas locales) |
-| `recomp/host/fmod.c` | Sonido: por ahora **mudo**, solo anota qué suena y cuándo |
+| `recomp/host/fmod.c`, `mixer.c` | Sonido: lo que el juego pide a FMOD y **reproductor propio** (volúmenes, variaciones, bucles, posición, filtro al recibir daño) |
+| `recomp/host/audio_pc.c`, `recomp/vita/audio_vita.c` | Salida de sonido; en la Vita, en su propio núcleo |
+| `recomp/pack_sound.py`, `tools/banco_fmod.c` | Convierte el sonido de la copia en `sound.tbs`, midiendo volumen y tono con las DLL del propio juego |
 | `recomp/host/gl_batch.c` | **Dibujo propio**: junta los cuadrados sueltos del juego en pocos dibujos. El mismo código servirá en la Vita |
 | `recomp/host/gl_pc.c` | Dibujo original en PC, llamada por llamada (`TBP_GL=direct`), como referencia |
 | `recomp/host/image_native.c` | Abre los PNG con libpng y, si existen, las imágenes convertidas (sin pasar por la memoria del juego) |
@@ -37,6 +39,7 @@ La carpeta del juego se cambia con la variable `TBP_GAME`. Solo se lee.
 ## VPK y Vita3K
 ```
 python recomp/pack_images.py work/packed --jobs 2
+python recomp/pack_sound.py                      # work/sonido/sound.tbs
 python tools/prepara_datos.py work/vita3k/fs/ux0/data/theybleedpixels/game work/packed
 python recomp/build_vita.py --test --jobs 2     # sin --test, el de jugar
 pwsh tools/vita3k.ps1 -Segundos 45 -Teclas "300:cross,360:cross" -Fotos "290,500"
@@ -63,6 +66,10 @@ Programa y datos fijos 0x00400000–0x0257F000 (33 MiB); hilo 0x02580000; montó
 - El compilador de la Vita no acepta mezclar tipos en `lerp` con un `float` suelto.
 - vitaGL reserva vídeo antes que sus fondos: pedir los 112 MiB enteros falla en silencio y todo cae en la memoria normal. Se usan 8 + 92.
 - En Vita3K, `vglMemFree` da cifras falsas: la memoria de imágenes la cuenta `gl_batch.c`.
+
+## Comparar el sonido
+`tests/mixer_bench.c` toca un evento con el reproductor propio y escribe el audio; `banco_fmod <juego> <carpeta> --medir`
+hace lo mismo con el motor original. En PC, `TBP_AUDIO_DUMP=<archivo>` graba lo que suena y `TBP_MUTE=1` calla los altavoces.
 
 ## Comparar el dibujo
 ```

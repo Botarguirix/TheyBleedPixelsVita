@@ -26,12 +26,12 @@ static struct { uint32_t buttons; int16_t axis[4]; } pad;
 /* SDL order: A B X Y BACK GUIDE START LSTICK RSTICK LB RB UP DOWN LEFT RIGHT */
 static const uint32_t button_mask[15] = {SCE_CTRL_CROSS, SCE_CTRL_CIRCLE, SCE_CTRL_SQUARE, SCE_CTRL_TRIANGLE, SCE_CTRL_SELECT, 0, SCE_CTRL_START, 0, 0,
     SCE_CTRL_LTRIGGER, SCE_CTRL_RTRIGGER, SCE_CTRL_UP, SCE_CTRL_DOWN, SCE_CTRL_LEFT, SCE_CTRL_RIGHT};
-/* keys.txt of the test build: "300:start:4,360:cross" presses a button at a frame */
+/* pad.txt of the test build: "300:start:4,360:cross" presses a button at a frame */
 static uint32_t scripted(void) {
     static struct { uint32_t from, to, mask; } key[256]; static int n = -1; uint32_t r = 0;
     if (n < 0) {
         static const char *const name[15] = {"cross", "circle", "square", "triangle", "select", "", "start", "", "", "l", "r", "up", "down", "left", "right"};
-        char *s = host_test_text("keys.txt"); n = 0;
+        char *s = host_test_text("pad.txt"); n = 0;
         for (char *t = s ? strtok(s, ", \r\n") : NULL; t && n < 256; t = strtok(NULL, ", \r\n")) {
             char *a = strchr(t, ':'), *b = a ? strchr(a + 1, ':') : NULL; if (!a) continue;
             *a++ = 0; if (b) *b++ = 0;

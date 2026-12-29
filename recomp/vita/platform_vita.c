@@ -1,9 +1,10 @@
 /* Vita side of the host: clock, log, frame loop, screen start-up, reports.
  * Files looked at only by the test build (-DTBP_TEST), in ux0:data/theybleedpixels/:
- *   keys.txt   frame:button:hold,...   scripted pad (names in sdl_vita.c)
+ *   pad.txt   frame:button:hold,...   scripted pad (names in sdl_vita.c)
  *   shots.txt  a,b,c                   saves shot-<frame>.bmp
- *   novideo.txt                        the game's own "videos off" */
+ *   novid.txt                        the game's own "videos off" */
 #include "host.h"
+#include "mixer.h"
 #include <psp2/appmgr.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/processmgr.h>
@@ -14,15 +15,23 @@
 #include <vitaGL.h>
 #include <vitashark.h>
 
-int _newlib_heap_size_user = 32 * 1024 * 1024; /* host mallocs: display lists, fonts, one packed picture at a time */
+int _newlib_heap_size_user = 64 * 1024 * 1024; /* host mallocs: display lists, fonts, one packed picture at a time, sound (18 MiB of effects + music tracks of 6 MiB) */
 unsigned int sceUserMainThreadStackSize = 2 * 1024 * 1024;
 
 unsigned long long frame_count;
+int host_test_file(const char *name);
 extern int screen_w, screen_h;
 static uint64_t work_us, wait_us, worst_us, frame_t0;
 
 uint64_t platform_ticks_us(void) { return sceKernelGetProcessTimeWide(); }
-void platform_sleep_ms(uint32_t ms) { sceKernelDelayThread(ms * 1000u); }
+int perf_mode; uint64_t perf_draw_us;       /* test build: where the frame goes */
+static uint64_t perf_sleep_us;
+static SceUID perf_main = -1;
+void platform_sleep_ms(uint32_t ms) {
+    uint64_t t = sceKernelGetProcessTimeWide();
+    sceKernelDelayThread(ms * 1000u);
+    if (sceKernelGetThreadId() == perf_main) perf_sleep_us += sceKernelGetProcessTimeWide() - t;
+}
 uint64_t game_ticks_us(void) { return platform_ticks_us(); }
 void game_delay(uint32_t ms) { platform_sleep_ms(ms); }
 int gl_direct(void) { return 0; }
@@ -105,6 +114,7 @@ char *host_test_text(const char *name) {
 void host_frame(Cpu *c) {
     static uint64_t t0; char line[160];
     (void)c; frame_count++;
+    if (perf_main < 0) perf_main = sceKernelGetThreadId();
     batch_flush();
 #ifdef TBP_TEST
     static char *shots; static int asked; if (!asked) { asked = 1; shots = read_text("shots.txt"); }
@@ -112,11 +122,33 @@ void host_frame(Cpu *c) {
 #endif
     uint64_t now = platform_ticks_us();
     if (frame_t0) { uint64_t w = now - frame_t0; work_us += w; if (w > worst_us) worst_us = w; }
+#ifdef TBP_TEST
+    /* the slow pictures one by one, written with the next report so the writing does not add to them */
+    static struct { unsigned frame, work, draw; } slow[300]; static int nslow, late; static uint64_t draw_seen;
+    { uint64_t d = perf_draw_us - draw_seen, w = frame_t0 ? now - frame_t0 : 0; draw_seen = perf_draw_us;
+      if (w > 15500 && frame_count > 330) { late++; if (nslow < 300) { slow[nslow].frame = (unsigned)frame_count; slow[nslow].work = (unsigned)w; slow[nslow].draw = (unsigned)d; nslow++; } } }
+#endif
     batch_frame_stats(line, sizeof line);
     if (frame_count % 300 == 0) {
         trace("frame %llu: %.1f fps, work %.2f ms (worst %.1f), wait %.2f ms, %s, state %u, heap %u/%u KiB", frame_count, 300e6 / (double)(now - t0), (double)work_us / 300e3,
               (double)worst_us / 1e3, (double)wait_us / 300e3, line, (unsigned)rd32(0x91d060), (unsigned)heap_live_bytes() / 1024, (unsigned)heap_used() / 1024);
+        char sound[80]; mixer_report(sound, sizeof sound); trace("frame %llu: %s", frame_count, sound);
         if (frame_count % 1800 == 300) memory("now");
+#ifdef TBP_TEST
+        trace("frame %llu: mode %d, per frame: draw %.2f ms, sleep %.2f ms, game %.2f ms", frame_count, perf_mode, (double)perf_draw_us / 300e3,
+              (double)perf_sleep_us / 300e3, (double)(work_us - perf_draw_us - perf_sleep_us) / 300e3);
+        perf_draw_us = perf_sleep_us = 0;
+        draw_seen = 0;
+        trace("frame %llu: %d slow pictures (over 15.5 ms) in these 300", frame_count, late);
+        for (int k = 0; k < nslow; k++) trace("slow %u: %u us, draw %u", slow[k].frame, slow[k].work, slow[k].draw);
+        nslow = late = 0;
+        /* From frame 1800, with the scene still: 600 frames of each experiment (perf.txt turns them on). */
+        static int experiments = -1; if (experiments < 0) experiments = host_test_file("perf.txt");
+        if (experiments && frame_count >= 1800) {
+            int mode = (int)((frame_count - 1800) / 600 + 1) % 4;
+            if (mode != perf_mode) { perf_mode = mode; vglWaitVblankStart(mode != 3); }
+        }
+#endif
         work_us = wait_us = worst_us = 0; t0 = now;
     }
 }

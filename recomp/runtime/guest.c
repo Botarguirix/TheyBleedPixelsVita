@@ -482,6 +482,8 @@ static double to_double_rc(Cpu *c, x87_t v) {
 }
 
 static x87_t rint_rc(Cpu *c, x87_t v) {
+    /* nearest with the host also in nearest: the C library does it (ties to even, -0 kept) */
+    if (RC(c) == 0 && c->fpu.host_rc == 0) return sizeof v == sizeof(double) ? (x87_t)nearbyint((double)v) : nearbyintl(v);
     switch (RC(c)) {
     case 1: return floorl(v);
     case 2: return ceill(v);
@@ -682,7 +684,36 @@ static x87_t apply(Cpu *c, int op, x87_t a, x87_t b) {
     return pc == 0 ? round24(c, r) : r;
 }
 
+/* st0 cut towards zero into edx:eax, popped; NaN and out of range give the x87's integer
+ * indefinite. The game calls this for every float to int conversion: translated instruction
+ * by instruction it took some fifteen emulated x87 operations each time. */
+void x87_ftol2(Cpu *c) {
+    x87_t v = x87_st(c, 0);
+    int64_t out = INT64_MIN;
+    if (v >= (x87_t)-9223372036854775808.0 && v < (x87_t)9223372036854775808.0) out = (int64_t)v;
+    else c->fpu.sw |= 0x0001;
+    c->eax.d = (uint32_t)out; c->edx.d = (uint32_t)((uint64_t)out >> 32);
+    x87_pop(c);
+    c->esp.d += 4u;
+}
+
 void x87_arith_slow(Cpu *c, int op, unsigned dst, x87_t src, int pop) {
+    /* This game runs in 53-bit precision, round to nearest (CW 027F, the MSVC default): a
+       plain double operation, with none of the mode switching below. Same result. */
+    if ((c->fpu.cw & 0x0F00) == 0x0200 && c->fpu.host_rc == 0) {
+        double da = (double)x87_st(c, dst), db = (double)src, r;
+        switch (op) {
+        case X87_ADD: r = da + db; break;
+        case X87_SUB: r = da - db; break;
+        case X87_SUBR: r = db - da; break;
+        case X87_MUL: r = da * db; break;
+        case X87_DIV: r = da / db; break;
+        default: r = db / da; break;
+        }
+        x87_set_st(c, dst, r);
+        if (pop) x87_pop(c);
+        return;
+    }
     x87_set_st(c, dst, apply(c, op, x87_st(c, dst), src));
     if (pop) x87_pop(c);
 }

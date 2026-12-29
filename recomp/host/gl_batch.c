@@ -48,6 +48,13 @@ ENTRY_POINTS
 #define DONE(n) ret_stdcall(c, 0, n)
 
 #include "effects.h"
+#ifndef __vita__
+#define glScissor(a, b, c, d) ((void)0) /* experiments only exist in the Vita test build */
+#define glDisable(a) ((void)0)
+#ifndef GL_SCISSOR_TEST
+#define GL_SCISSOR_TEST 0x0C11
+#endif
+#endif
 
 /* The game always asks for 1280x720; the picture can be drawn at another size (Vita: 960x544). */
 int screen_w = 1280, screen_h = 720;
@@ -96,24 +103,92 @@ static void driver_texture(unsigned u, uint32_t t) {
     tex[t].applied = f;
 }
 static void driver_program(uint32_t p) { if (!p) p = basic; if (on_program != p) { R(UseProgram)(p); on_program = p; } }
-static uint32_t effect_program(uint32_t p);
+enum { V_AUTO = -1, V_PLAIN, V_FX, V_CALM };
+static uint32_t effect_program(uint32_t p, int variant);
+static int effect_box(uint32_t p, float box[4]);
 static void driver_target(uint32_t t) { if (on_target != t) { R(BindFramebuffer)(GL_FRAMEBUFFER, t); on_target = t; } }
 
+#if defined(__vita__) && defined(TBP_TEST)
+extern int perf_mode; extern uint64_t perf_draw_us;
+#define PERF_BEGIN uint64_t perf_t0 = platform_ticks_us();
+#define PERF_END perf_draw_us += platform_ticks_us() - perf_t0;
+#else
+enum { perf_mode = 0 };
+#define PERF_BEGIN
+#define PERF_END
+#endif
+#if defined(__vita__) && defined(TBP_TEST)
+static void trace_draw(void); /* one frame's draw list, to see what fills the screen */
+static void trace_uniform(uint32_t p, int k);
+#endif
+/* Turns the pending full-screen quad into the strips around the box plus the box itself, last.
+ * Returns 0 (and leaves it alone) if the quad is not a plain rectangle. */
+static int split_screen(const float box[4]) {
+    if (nv != 4 || ni != 6) return 0;
+    Vtx q = vtx[0]; float x0 = q.x, x1 = q.x, y0 = q.y, y1 = q.y, u0 = 0, u1 = 0, v0 = 0, v1 = 0;
+    for (int k = 1; k < 4; k++) { if (vtx[k].x < x0) x0 = vtx[k].x; if (vtx[k].x > x1) x1 = vtx[k].x; if (vtx[k].y < y0) y0 = vtx[k].y; if (vtx[k].y > y1) y1 = vtx[k].y; }
+    for (int k = 0; k < 4; k++) {
+        if ((vtx[k].x != x0 && vtx[k].x != x1) || (vtx[k].y != y0 && vtx[k].y != y1) || vtx[k].color != q.color) return 0;
+        if (vtx[k].x == x0) u0 = vtx[k].u; else u1 = vtx[k].u;
+        if (vtx[k].y == y0) v0 = vtx[k].v; else v1 = vtx[k].v;
+    }
+    for (int k = 0; k < 4; k++) if (vtx[k].u != (vtx[k].x == x0 ? u0 : u1) || vtx[k].v != (vtx[k].y == y0 ? v0 : v1)) return 0;
+    if (u0 == u1 || v0 == v1) return 0;
+    /* the box as fractions of the quad */
+    float a = (box[0] - u0) / (u1 - u0), b = (box[2] - u0) / (u1 - u0), c = (box[1] - v0) / (v1 - v0), d = (box[3] - v0) / (v1 - v0), t;
+    if (a > b) { t = a; a = b; b = t; }
+    if (c > d) { t = c; c = d; d = t; }
+    a = a < 0 ? 0 : a > 1 ? 1 : a; b = b < 0 ? 0 : b > 1 ? 1 : b; c = c < 0 ? 0 : c > 1 ? 1 : c; d = d < 0 ? 0 : d > 1 ? 1 : d;
+    const float r[5][4] = {{0, 0, 1, c}, {0, d, 1, 1}, {0, c, a, d}, {b, c, 1, d}, {a, c, b, d}}; /* left, top, right, bottom */
+    nv = ni = 0;
+    for (int k = 0; k < 5; k++) {
+        uint16_t base = (uint16_t)nv;
+        const float p[4][2] = {{r[k][0], r[k][1]}, {r[k][2], r[k][1]}, {r[k][2], r[k][3]}, {r[k][0], r[k][3]}};
+        for (int j = 0; j < 4; j++) vtx[nv++] = (Vtx){x0 + p[j][0] * (x1 - x0), y0 + p[j][1] * (y1 - y0), u0 + p[j][0] * (u1 - u0), v0 + p[j][1] * (v1 - v0), q.color};
+        idx[ni++] = base; idx[ni++] = (uint16_t)(base + 1); idx[ni++] = (uint16_t)(base + 2); idx[ni++] = base; idx[ni++] = (uint16_t)(base + 2); idx[ni++] = (uint16_t)(base + 3);
+    }
+    return 1;
+}
 static void flush(void) {
     if (!ni) return;
+    PERF_BEGIN
     driver_target(batch.target);
-    driver_program(batch.program ? effect_program(batch.program) : 0);
+    float box[4]; int split = 0;
+    if (batch.program) { /* a screen effect: the costly shader only where a distortion is, the light one elsewhere */
+        if (effect_box(batch.program, box)) split = split_screen(box);
+        effect_program(batch.program, split ? V_CALM : V_AUTO);
+    } else driver_program(0);
     if (batch.program) for (unsigned u = 1; u < 4; u++) driver_texture(u, bound[u]);
     driver_texture(0, batch.texture);
+#if defined(__vita__) && defined(TBP_TEST)
+    if (frame_count == 1700) trace_draw();
+#endif
     if (on_src != batch.src || on_dst != batch.dst) { R(BlendFunc)(batch.src, batch.dst); on_src = batch.src; on_dst = batch.dst; }
     R(BufferData)(GL_ARRAY_BUFFER, (ptrdiff_t)(nv * sizeof(Vtx)), vtx, GL_STREAM_DRAW);
     R(BufferData)(GL_ELEMENT_ARRAY_BUFFER, (ptrdiff_t)(ni * 2), idx, GL_STREAM_DRAW);
     R(VertexAttribPointer)(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)0);
     R(VertexAttribPointer)(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)8);
     R(VertexAttribPointer)(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vtx), (void *)16);
-    R(DrawElements)(GL_TRIANGLES, (GLsizei)ni, GL_UNSIGNED_SHORT, (void *)0);
+    if (perf_mode == 2) { R(Enable)(GL_SCISSOR_TEST); glScissor(0, 0, 1, 1); } /* experiment: almost no pixels */
+    if (perf_mode != 1) { /* 1: no drawing */
+        R(DrawElements)(GL_TRIANGLES, (GLsizei)(split ? ni - 6 : ni), GL_UNSIGNED_SHORT, (void *)0);
+        if (split) { effect_program(batch.program, V_AUTO); R(DrawElements)(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (void *)((uintptr_t)(ni - 6) * 2)); }
+    }
+    if (perf_mode == 2) glDisable(GL_SCISSOR_TEST);
     st_draws++; st_verts += nv; nv = ni = 0;
+    PERF_END
 }
+#if defined(__vita__) && defined(TBP_TEST)
+static void trace_draw(void) {
+    float x0 = 1, y0 = 1, x1 = -1, y1 = -1, area = 0;
+    for (unsigned k = 0; k < nv; k++) { if (vtx[k].x < x0) x0 = vtx[k].x; if (vtx[k].x > x1) x1 = vtx[k].x; if (vtx[k].y < y0) y0 = vtx[k].y; if (vtx[k].y > y1) y1 = vtx[k].y; }
+    for (unsigned k = 0; k + 3 <= ni; k += 3) { const Vtx *a = &vtx[idx[k]], *b = &vtx[idx[k + 1]], *d = &vtx[idx[k + 2]];
+        area += fabsf((b->x - a->x) * (d->y - a->y) - (d->x - a->x) * (b->y - a->y)) / 8.0f; }
+    trace("draw: target %u program %u blend %x/%x tex %u (%u KiB), %u verts, box %.2f..%.2f %.2f..%.2f, screens %.2f, color %08x",
+          batch.target, batch.program, batch.src, batch.dst, batch.texture, batch.texture < MAX_TEX ? tex_bytes[batch.texture] >> 10 : 0, nv, x0, x1, y0, y1, area, vtx[0].color);
+    if (batch.program) for (int k = 0; k < 33; k++) trace_uniform(batch.program, k);
+}
+#endif
 /* Pending quads that read texture t must be drawn before t changes. */
 static void before_change(uint32_t t) { if (ni && (batch.texture == t || batch.program)) flush(); }
 static void room(unsigned v, unsigned i) {
@@ -397,7 +472,8 @@ enum { UNIFORMS = sizeof uniform_name / sizeof uniform_name[0], U_RIPPLE = 7, U_
 typedef struct { GLuint id; GLint loc[UNIFORMS]; uint32_t sent[UNIFORMS]; } Real;
 static struct { uint8_t used, kind; union { float f; uint32_t u; int32_t i; } value[UNIFORMS]; } program[MAX_PROG];
 static uint8_t shader_kind[S_COUNT];
-static Real real[KINDS][2];
+static Real real[KINDS][3];
+enum { U_OVERLAY_TIMER = 3, U_SCALE_X = 5, U_SCALE_Y = 6 };
 static int is_sampler(int k) { return k < 3 || (k >= 29 && k < 32); }
 
 static GLuint compile(GLenum type, const char *defines, const char *text) {
@@ -415,18 +491,50 @@ static GLuint build(const char *defines, const char *fragment) {
     R(LinkProgram)(p); R(GetProgramiv)(p, GL_LINK_STATUS, &ok);
     trace("%sprogram %u linked=%d in %u ms %s", ok ? "" : "# ", p, ok, (unsigned)((platform_ticks_us() - t0) / 1000), defines); return p;
 }
-static void real_build(int kind, int fx) {
-    Real *r = &real[kind][fx]; if (r->id) return;
-    r->id = build(kind == K_OVERLAY ? (fx ? "#define OVERLAY\n#define FX\n" : "#define OVERLAY\n") : fx ? "#define FX\n" : "", kind == K_VIDEO ? fs_video : fs_effect);
+static void real_build(int kind, int variant) {
+    static const char *const defines[3] = {"", "#define FX\n", "#define CALM\n"};
+    Real *r = &real[kind][variant]; if (r->id) return;
+    char all[64]; snprintf(all, sizeof all, "%s%s", kind == K_OVERLAY ? "#define OVERLAY\n" : "", defines[variant]);
+    r->id = build(all, kind == K_VIDEO ? fs_video : fs_effect);
     for (int k = 0; k < UNIFORMS; k++) { r->loc[k] = R(GetUniformLocation)(r->id, uniform_name[k]); r->sent[k] = 0xFFFFFFFFu; }
 }
-/* The driver's program for program p of the game, with its uniforms up to date. */
-static uint32_t effect_program(uint32_t p) {
-    if (p >= MAX_PROG || !program[p].kind) return 0;
+#if defined(__vita__) && defined(TBP_TEST)
+static void trace_uniform(uint32_t p, int k) {
+    if (p < MAX_PROG && program[p].value[k].u) trace("draw:   %s = %g (%u)", uniform_name[k], program[p].value[k].f, program[p].value[k].u);
+}
+#endif
 #define V(k) program[p].value[k].f
-    int kind = program[p].kind, fx = kind != K_VIDEO && (V(U_RIPPLE) < 1 || V(U_SWIRL) < 1 || V(U_RING) < 1 || V(U_EXPLOSION) < 1 || V(U_TELEPORT) > 0 || V(U_FLAME) > 0);
-#undef V
-    Real *r = &real[kind][fx]; if (!r->id) real_build(kind, fx);
+static int has_fx(uint32_t p) { return program[p].kind != K_VIDEO && (V(U_RIPPLE) < 1 || V(U_SWIRL) < 1 || V(U_RING) < 1 || V(U_EXPLOSION) < 1 || V(U_TELEPORT) > 0 || V(U_FLAME) > 0); }
+/* Smallest box, in the picture's own 0..1 coordinates, that holds every active distortion.
+ * The radii come from the conditions in the shader. Returns 0 when there is none. */
+static void box_add(float box[4], float x, float y, float rx, float ry) {
+    if (x - rx < box[0]) box[0] = x - rx;
+    if (y - ry < box[1]) box[1] = y - ry;
+    if (x + rx > box[2]) box[2] = x + rx;
+    if (y + ry > box[3]) box[3] = y + ry;
+}
+static void box_circle(uint32_t p, float box[4], int at, float r) {
+    float sx = V(U_SCALE_X), sy = V(U_SCALE_Y); if (sx <= 0 || sy <= 0) { box_add(box, 0.5f, 0.5f, 1, 1); return; }
+    box_add(box, V(at), V(at + 1), (r + 0.005f) / sx, (r + 0.005f) / sy);
+}
+static int effect_box(uint32_t p, float box[4]) {
+    if (p >= MAX_PROG || !has_fx(p)) return 0;
+    box[0] = box[1] = 9; box[2] = box[3] = -9;
+    if (V(U_RIPPLE) < 1) box_add(box, V(U_RIPPLE + 2), V(U_RIPPLE + 3), V(U_RIPPLE + 1) + 0.005f, 0.065f);
+    if (V(U_SWIRL) < 1) box_circle(p, box, U_SWIRL + 1, 0.1f);
+    if (V(U_RING) < 1) { float t = V(U_RING) > 0.5f ? 1 - V(U_RING) : V(U_RING), r = sqrtf(t > 0 ? t * 1.2f / 25 : 0); box_circle(p, box, U_RING + 1, r < 0.3f ? r : 0.3f); }
+    if (V(U_EXPLOSION) < 1) { float t = V(U_EXPLOSION), r = sqrtf(t > 0 ? t * 1.2f : 0); box_circle(p, box, U_EXPLOSION + 1, r < 0.3f ? r : 0.3f); }
+    if (V(U_TELEPORT) > 0) box_circle(p, box, U_TELEPORT + 1, 1.0f / 30);
+    if (V(U_FLAME) > 0) box_circle(p, box, U_FLAME + 2, 0.087f * V(U_FLAME));
+    return 1;
+}
+/* The driver's program for program p of the game, with its uniforms up to date. */
+static uint32_t effect_program(uint32_t p, int variant) {
+    if (p >= MAX_PROG || !program[p].kind) { driver_program(0); return 0; }
+    int kind = program[p].kind;
+    if (variant == V_AUTO) variant = has_fx(p) ? V_FX : V_PLAIN;
+    if (variant != V_FX && kind != K_VIDEO) variant = V(U_OVERLAY_TIMER) == 0 ? V_CALM : V_PLAIN;
+    Real *r = &real[kind][variant]; if (!r->id) real_build(kind, variant);
     driver_program(r->id);
     for (int k = 0; k < UNIFORMS; k++) {
         uint32_t v = program[p].value[k].u;
@@ -453,7 +561,7 @@ E(CreateProgram) {
 E(AttachShader) { if (U(0) < MAX_PROG && U(1) < S_COUNT && shader_kind[U(1)]) program[U(0)].kind = shader_kind[U(1)]; DONE(2); }
 E(LinkProgram) {
     uint32_t p = U(0);
-    if (p < MAX_PROG && program[p].kind) { real_build(program[p].kind, 0); if (program[p].kind != K_VIDEO) real_build(program[p].kind, 1); }
+    if (p < MAX_PROG && program[p].kind) { real_build(program[p].kind, V_PLAIN); if (program[p].kind != K_VIDEO) { real_build(program[p].kind, V_FX); real_build(program[p].kind, V_CALM); } }
     else fail("program not recognised");
     DONE(1);
 }

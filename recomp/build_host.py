@@ -27,7 +27,7 @@ def build(jobs):
     tasks = [(s, OUT / (s.stem + ".o"), common + ["-w", f"-I{GEN}"], [RUNTIME / "guest.h", GEN / "lifted.h"])
              for s in [*sorted(GEN.glob("unit_*.c")), GEN / "table.c"]]
     tasks += [(s, OUT / (s.stem + ".o"), common + ["-g", "-Wall", "-Wextra", "-Wno-unused-function", f"-I{HOST}", f"-I{ROOT / 'artifacts/private'}",
-               "-IC:/msys64/ucrt64/include/freetype2", f"-I{UNICORN / 'include'}"], [RUNTIME / "guest.h", HOST / "host.h"])
+               "-IC:/msys64/ucrt64/include/freetype2", f"-I{UNICORN / 'include'}"], [RUNTIME / "guest.h", *HOST.glob("*.h"), *(ROOT / 'artifacts/private').glob("*.h")])
               for s in [*sorted(HOST.glob("*.c")), RUNTIME / "guest.c"]]
     with ThreadPoolExecutor(jobs) as pool:
         messages = [m for m in pool.map(compile_one, tasks) if m]
@@ -50,7 +50,7 @@ if __name__ == "__main__":
         run = ROOT / "work/run"
         (run / "save").mkdir(parents=True, exist_ok=True)
         try:
-            r = subprocess.run([str(exe), str(GAME / "They Bleed Pixels PC.exe"), str(GAME), "save"], cwd=run, env=ENV,
+            r = subprocess.run([str(exe), str(GAME / "They Bleed Pixels PC.exe"), str(GAME), "save"], cwd=run, env=dict(ENV, TBP_SOUND=str(ROOT / "work/sonido/sound.tbs")),
                                capture_output=True, text=True, timeout=a.timeout)
             print(r.returncode, r.stdout[-1500:], r.stderr[-1500:])
         except subprocess.TimeoutExpired:
