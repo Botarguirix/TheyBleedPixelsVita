@@ -23,6 +23,11 @@
 - v0.1.1 (publicada): niveles 0-11 con buena imagen. Tramos por debajo de 60: nivel 7 a 58,4 (68 imágenes lentas de 300), 11 a 59,3 (112), 10 con 69 lentas **[CPU-bound en 10 y 11]**.
 - En la .75 quedó instalada la v0.1.1, con tu partida original.
 
+## Release 1.0 y repositorio público (29-12-2026)
+- Publicada la v1.0: solo el convertidor (sin VPK, porque llevaría código del juego traducido). El usuario pidió hacer público el repositorio.
+- Desde ahora todo lo que se suba se ve: preguntar antes de cada commit/push si hay duda, y nunca nada del juego ni datos locales.
+- El usuario deja como están los tramos por debajo de 60 (niveles 7, 10 y 11).
+
 ## Para retomar (29-12-2026, checkpoint)
 **Dónde quedó:** release probada y arreglada. Publicada la **v0.1.1** en el repositorio privado (descargada, misma huella); la v0.1.0 queda marcada como rota.
 
