@@ -7,7 +7,9 @@ datos en tu PC. Lo que genera es para tu uso personal: no lo compartas. El permi
 - Windows y **They Bleed Pixels** de Steam (App ID 211260, build 19191019). Otra versión no sirve: el convertidor lo comprueba.
 - [Python 3.10 o más nuevo](https://www.python.org) y `py -m pip install capstone numpy pillow`.
 - [VitaSDK](https://vitasdk.org) en `C:\vitasdk`, con vitaGL, vitaShaRK, SceShaccCgExt, mathneon, taiHEN, FreeType, libpng, zlib y bzip2.
-- [MSYS2](https://www.msys2.org) con `pacman -S mingw-w64-i686-gcc` (para leer el sonido del juego).
+- [MSYS2](https://www.msys2.org) con `pacman -S mingw-w64-i686-gcc make`.
+- [git](https://git-scm.com). El convertidor descarga el código de [vitaGL](https://github.com/Rinnegatamante/vitaGL) (preguntando
+  antes) y lo compila: con la versión que trae VitaSDK los fondos y las paredes salen rotos.
 - [ffmpeg](https://ffmpeg.org) en el PATH, solo si quieres los vídeos.
 - Una Vita con HENkaku/Ensō, VitaShell, `libshacccg.suprx` y unos 500 MB libres.
 

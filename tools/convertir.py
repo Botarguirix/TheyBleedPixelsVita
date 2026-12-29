@@ -10,6 +10,10 @@ SHA = "59c1be46135ef47f9ebbc87f78b2a3145c1ce9cda4ef4742d8745afb0812b478"  # Stea
 EXE = "They Bleed Pixels PC.exe"
 SDK = Path(os.environ.get("VITASDK", "C:/vitasdk"))
 MINGW32 = Path("C:/msys64/mingw32/bin/gcc.exe")
+MAKE = Path("C:/msys64/usr/bin/make.exe")
+# La librería de dibujo se compila aquí: con la que trae VitaSDK salen rotos los fondos y las paredes.
+VITAGL_REPO = os.environ.get("TBP_VITAGL_REPO", "https://github.com/Rinnegatamante/vitaGL.git")
+VITAGL_COMMIT = "ee075319f1a3220db2fd12f67ff69591e7db2ccc"
 OUT = ROOT / "work/para_la_vita"; LOG = ROOT / "work/convertir.log"
 
 def stop(message):
@@ -35,7 +39,29 @@ def check_tools():
         libs = [n for n in ("vitaGL", "vitashark", "SceShaccCgExt", "mathneon", "taihen_stub", "freetype", "bz2", "png", "z") if not (lib / f"lib{n}.a").is_file()]
         if libs: missing.append("Bibliotecas de VitaSDK. Con vdpm instala las que faltan: " + ", ".join(libs))
     if not MINGW32.is_file(): missing.append("MSYS2 con el compilador de 32 bits (https://www.msys2.org). En su ventana:  pacman -S mingw-w64-i686-gcc")
+    if not MAKE.is_file(): missing.append("make de MSYS2. En su ventana:  pacman -S make")
+    if not shutil.which("git"): missing.append("git (https://git-scm.com)")
     if missing: stop("falta:\n - " + "\n - ".join(missing))
+
+def build_vitagl():
+    lib = ROOT / "work/vitagl"
+    if (lib / "libvitaGL.a").is_file(): return lib
+    src = ROOT / "work/vitagl-src"; tmp = ROOT / "work/tmp"; tmp.mkdir(parents=True, exist_ok=True)
+    if not (src / "Makefile").is_file():
+        print(f"\nHay que descargar el código de vitaGL (librería libre, unos pocos MB) de:\n  {VITAGL_REPO}")
+        if input("¿La descargo? [s/n] ").strip().lower() not in ("s", "si", "sí"): stop("sin vitaGL el juego no se ve bien.")
+        if subprocess.run(["git", "clone", VITAGL_REPO, str(src)]).returncode: stop("no se pudo descargar vitaGL.")
+    if subprocess.run(["git", "-C", str(src), "checkout", "-q", VITAGL_COMMIT]).returncode: stop("no encuentro la versión de vitaGL que hace falta.")
+    print("\n== Compilar la librería de dibujo (vitaGL)", flush=True)
+    # make de MSYS2: necesita las herramientas de VitaSDK en el PATH y una carpeta temporal de Windows
+    env = dict(os.environ, VITASDK=SDK.as_posix(), TMP=tmp.as_posix(), TEMP=tmp.as_posix(), TMPDIR=tmp.as_posix(),
+               PATH=os.pathsep.join([str(SDK / "bin"), os.environ.get("PATH", ""), str(MAKE.parent)]))
+    with LOG.open("a", encoding="utf-8") as log:
+        r = subprocess.run([str(MAKE), "NO_DEBUG=1", "NO_SPLASHSCREEN=1", f"-j{os.cpu_count() or 4}", f"TMP={tmp.as_posix()}", f"TEMP={tmp.as_posix()}"],
+                           cwd=src, env=env, stdout=log, stderr=subprocess.STDOUT)
+    if r.returncode or not (src / "libvitaGL.a").is_file(): stop(f"no se pudo compilar vitaGL. Registro: {LOG}")
+    lib.mkdir(parents=True, exist_ok=True); shutil.copyfile(src / "libvitaGL.a", lib / "libvitaGL.a")
+    return lib
 
 def has_ffmpeg():
     return bool(os.environ.get("FFMPEG") or shutil.which("ffmpeg") or list((ROOT / "work/tools/ffmpeg").glob("*/bin/ffmpeg.exe")))
@@ -62,6 +88,7 @@ def main():
     env = dict(os.environ, TBP_GAME=str(game), PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8")
     env.pop("TBP_SIN_PRIVADOS", None)
     jobs = max(2, (os.cpu_count() or 4) - 2)
+    env["TBP_VITAGL"] = str(build_vitagl())
     generated = ROOT / "artifacts/recomp" / SHA
     if not (generated / "discovery.json").exists(): step("1/8 Analizar el programa del juego", "recomp/discover.py", env=env)
     step("2/8 Traducir el código", "recomp/lift_all.py", env=env)
