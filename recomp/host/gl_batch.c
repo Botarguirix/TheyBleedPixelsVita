@@ -72,6 +72,9 @@ static void tex_size(uint32_t t, uint32_t bytes) {
     if (t >= MAX_TEX) return;
     tex_total += bytes - tex_bytes[t]; tex_bytes[t] = bytes; if (tex_total > tex_peak) tex_peak = tex_total;
 }
+/* The picture each texture holds: a death makes the game load the level's sheet again into the same
+ * place, and reading it took a tenth of a second. */
+static struct { uint16_t picture, w, h; } holds[MAX_TEX];
 /* The frame around each level is a whole-screen picture that is empty in the middle: the chip would
  * still blend every one of those points. The empty rectangle, as texture coordinates. */
 static struct { uint32_t tex; float box[4]; } hole[8];
@@ -416,6 +419,7 @@ E(DeleteTextures) {
     flush();
     for (uint32_t k = 0; k < U(0); k++) {
         uint32_t t = rd32(U(1) + 4 * k);
+        if (t < MAX_TEX) holds[t].picture = 0;
         for (unsigned u = 0; u < 4; u++) { if (bound[u] == t) bound[u] = 0; if (on_unit[u] == t) on_unit[u] = 0; }
     }
     R(DeleteTextures)((GLsizei)U(0), P(1)); DONE(2);
@@ -427,6 +431,11 @@ static uint32_t select_texture(void) {
 }
 /* A converted picture (image_native.c) for the bound texture; 0 = the pixels are ordinary ones. */
 static int packed_upload(uint32_t t, uint32_t pixels, int w, int h) {
+    int number = image_packed_number(pixels);
+    if (t < MAX_TEX) {
+        if (number && holds[t].picture == number && holds[t].w == w && holds[t].h == h) return 1;
+        holds[t].picture = 0;
+    }
     uint64_t began = platform_ticks_us();
     int indexed = 0; uint8_t *px = image_packed(pixels, (uint32_t)w, (uint32_t)h, &indexed);
     if (!px) return 0;
@@ -443,6 +452,7 @@ static int packed_upload(uint32_t t, uint32_t pixels, int w, int h) {
 #endif
     }
     trace("picture %dx%d: read %u us, to the chip %u us", w, h, (unsigned)(was_read - began), (unsigned)(platform_ticks_us() - was_read));
+    if (t < MAX_TEX) holds[t].picture = (uint16_t)number, holds[t].w = (uint16_t)w, holds[t].h = (uint16_t)h;
     tex_size(t, stride(w) * (uint32_t)h * (indexed ? 1 : 4) + (indexed ? 1024 : 0)); free(px); return 1;
 }
 E(TexImage2D) {
@@ -468,7 +478,8 @@ E(TexSubImage2D) {
         R(TexImage2D)(GL_TEXTURE_2D, 0, I(6), I(4), I(5), 0, U(6), U(7), P(8)); DONE(9); return;
     }
 #endif
-    (void)t; R(TexSubImage2D)(GL_TEXTURE_2D, I(1), I(2), I(3), I(4), I(5), U(6), U(7), P(8)); DONE(9);
+    if (t < MAX_TEX) holds[t].picture = 0;
+    R(TexSubImage2D)(GL_TEXTURE_2D, I(1), I(2), I(3), I(4), I(5), U(6), U(7), P(8)); DONE(9);
 }
 E(Clear) { flush(); driver_target(want.target); R(Clear)(GL_COLOR_BUFFER_BIT); DONE(1); }
 E(ClearColor) { R(ClearColor)(F(0), F(1), F(2), F(3)); DONE(4); }

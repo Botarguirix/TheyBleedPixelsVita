@@ -82,6 +82,7 @@ void game_delay(uint32_t ms);
 void crt_native_init(void);
 void image_native_init(void);
 void particles_native_init(void);
+int image_packed_number(uint32_t guest_pixels);
 void *image_packed(uint32_t guest_pixels, uint32_t w, uint32_t h, int *indexed);
 void fmod_update(Cpu *c);
 void host_frame(Cpu *c);             /* once per SwapWindow: limits, captures, scripted input */

@@ -2,6 +2,9 @@
  * decoder (LodePNG) keeps the file, the inflated data and the image in memory at once: 107 MiB for
  * scr_03_selection.png. Returns the same RGBA bytes: no gamma, no premultiplying. */
 #include "host.h"
+#ifdef __vita__
+#include <psp2/io/fcntl.h>
+#endif
 #include <png.h>
 #include <setjmp.h>
 #include <stdlib.h>
@@ -52,6 +55,16 @@ static FILE *packed_open(const char *name) {
     if (dir) snprintf(path, sizeof path, "%s/%s.tbt", dir, name); else snprintf(path, sizeof path, "%s/packed/%s.tbt", host_data_dir, name);
     return fopen(path, "rb");
 }
+/* The pixels, after the 16 bytes of header. On the Vita the C library reads a few KiB at a time
+ * (about 4 MB/s); one call to the system for the whole block is several times faster. */
+static size_t read_whole(const char *name, FILE *f, void *to, size_t n) {
+#ifdef __vita__
+    char path[1300]; snprintf(path, sizeof path, "%s/packed/%s.tbt", host_data_dir, name);
+    SceUID fd = sceIoOpen(path, SCE_O_RDONLY, 0);
+    if (fd >= 0) { int got = sceIoPread(fd, to, n, 16); sceIoClose(fd); if (got > 0) return (size_t)got; }
+#endif
+    (void)name; return fread(to, 1, n, f);
+}
 static void load_image(Cpu *c) {
     static int next; static GuestFn original;
     char name[96]; uint32_t head[4];
@@ -73,6 +86,10 @@ static void load_image(Cpu *c) {
     wr32(ARG(c, 0), t); wr32(ARG(c, 1), head[2]); wr32(c->ecx.d, head[3]); wr32(c->edx.d, head[2]); wr32(ARG(c, 4), head[3]);
     ret_cdecl(c, 0);
 }
+/* Which packed picture the pixels stand for (1 and up), 0 if they are ordinary pixels. */
+int image_packed_number(uint32_t guest_pixels) {
+    return guest_pixels && rd32(guest_pixels) == TOKEN ? 1 + (int)(rd32(guest_pixels + 4) & 127) : 0;
+}
 /* The pixels behind a token: *indexed says palette (1024 bytes) + indices, or plain RGBA. free() it. */
 void *image_packed(uint32_t guest_pixels, uint32_t w, uint32_t h, int *indexed) {
     if (!guest_pixels || rd32(guest_pixels) != TOKEN || rd32(guest_pixels + 8) != w || rd32(guest_pixels + 12) != h) return NULL;
@@ -82,7 +99,7 @@ void *image_packed(uint32_t guest_pixels, uint32_t w, uint32_t h, int *indexed) 
     if (fread(head, 4, 4, f) == 4) {
         *indexed = head[1] == 1; n = (size_t)w * h * (*indexed ? 1 : 4) + (*indexed ? 1024 : 0);
         px = malloc(n);
-        if (px && fread(px, 1, n, f) != n) { free(px); px = NULL; }
+        if (px && read_whole(name, f, px, n) != n) { free(px); px = NULL; }
     }
     fclose(f);
     if (!px) trace("# image %s: cannot read %u bytes", name, (unsigned)n);

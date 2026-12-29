@@ -42,8 +42,7 @@ def main():
               "-mtune=cortex-a9", "-mfpu=neon", f"-I{RUNTIME}"]
     header = RUNTIME / "guest.h"
     # Unidades 7 y 8: partículas (sangre). Con las cuentas x87 dentro, sin una llamada por cada una; en todas, el programa crece demasiado.
-    hot = {"unit_001", "unit_002", "unit_005", "unit_007", "unit_008"}
-    tasks = [(s, common_dir / (s.stem + ".o"), common + ["-w", f"-I{GEN}"] + (["-DT123_X87_INLINE_BIG"] if s.stem in hot else []), [header, GEN / "lifted.h"]) for s in [*sorted(GEN.glob("unit_*.c")), GEN / "table.c"]]
+    tasks = [(s, common_dir / (s.stem + ".o"), common + ["-w", f"-I{GEN}"] + (["-DT123_X87_INLINE_BIG"] if s.stem.startswith("unit_") else []), [header, GEN / "lifted.h"]) for s in [*sorted(GEN.glob("unit_*.c")), GEN / "table.c"]]
     host = [s for s in sorted(HOST.glob("*.c")) if s.name not in PC_ONLY] + sorted(VITA.glob("*.c")) + [RUNTIME / "guest.c"]
     flags = common + ["-Wall", "-Wextra", "-Wno-unused-function", f"-I{HOST}", f"-I{PRIVATE}", f"-I{SDK / 'arm-vita-eabi/include/freetype2'}"] + (["-DTBP_TEST"] if a.test else [])
     tasks += [(s, host_dir / (s.stem + ".o"), flags, [header, *HOST.glob("*.h"), *PRIVATE.glob("*.h")]) for s in host]

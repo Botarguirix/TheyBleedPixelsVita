@@ -4,7 +4,7 @@
 
 ## Para retomar
 - Sonido, velocidad y recorrido de niveles, subidos al repositorio privado.
-- **Siguiente:** nivel 11 a 60, cargas más cortas, sonido de oído, controles, vídeos (permiso de ffmpeg).
+- **Siguiente:** tramo del nivel 7 a 60, cargas de nivel más cortas, mapas 12-16, sonido de oído, controles, vídeos (permiso de ffmpeg).
 - Grabación de una partida en el PC: `work/capturas/sonido_prueba.wav`. Falta que el usuario la escuche.
 - Permiso pendiente: descargar ffmpeg para los vídeos (BtbN/FFmpeg-Builds, 163 MB).
 - Turnos: antes de tocar una consola, `../VitaTurnos/turnos.sh` y `vita_reserva.sh`. La consola 75 quedó libre.
@@ -36,9 +36,9 @@
 ## Datos completos y recorrido de niveles (29-12-2026, consola 75, 444/222, sin overclock)
 - Datos completos copiados (434 MiB, 375 archivos, tamaños verificados) en `ux0:data/theybleedpixels/game`. FTP de VitaShell, ~1,8 MiB/s.
 - Entradas 0 a 11 del menú cargan y se juegan en el PC y en la consola, sin fallos. Los mapas 12 a 16 no salen por ese menú (probablemente en Extras): sin probar.
-- En la consola: niveles 1-6 y 8-10 a 59,9 fps; **7: un tramo a 59,1** (era 57,2) [GPU-bound, muchas capas de fondo]; **11: 37,6 fps** [CPU-bound, 19 ms de juego, unas 18.000 esquinas: efecto rosa decorativo, partículas pintadas de una en una]. **Pendiente.**
+- En la consola: niveles 1-6 y 8-10 a 59,9 fps; **7: un tramo a 59,1** (era 57,2) [GPU-bound, muchas capas de fondo]; 11 a 59,9 fps (un «37,6» anotado antes era un tramo que incluía la carga: no era el juego).
 - Cambios: recorrido de huecos de partículas en C; cuentas dentro del código en `unit_001/002/005`; no se pinta el hueco transparente del marco; **en la Vita se quita la lluvia tenue del nivel 7** (`faint_veil` en `gl_batch.c`; en el PC, `TBP_NOHAZE=1`).
-- El parón al morir (~0,55 s) y la carga de nivel (1-1,5 s): cada imagen grande tarda ~0,25 s en leerse y ~0,13 s en pasar a la memoria de vídeo; las mayores, más de 2 s en total. **Pendiente**, con margen de mejora.
+- Cargas: leer las imágenes con `sceIoPread` las hace 3 veces más rápido, y una imagen que ya está en la textura no se vuelve a leer. **Parón al morir: de 0,55 a 0,23 s.** La carga de nivel sigue en ~1,5 s: lo que más pesa es pasar las imágenes de 2048 o menos de ancho a la memoria de vídeo (la librería las reordena; 1800x3900 tarda 1 s).
 - El juego guarda puntos de control en la consola (`save/savedata/checkpoint*.bin`); falta probar que se retoman.
 - La versión de jugar arranca y llega al menú sin vídeos.
 - Trampas: el agente reanuda una copia anterior y la da por buena (usar `--transfer-state` distinto cada vez y comprobar descargando); sin `novid.txt` las pulsaciones automáticas llegan a destiempo.
