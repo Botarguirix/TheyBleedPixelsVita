@@ -72,3 +72,6 @@ Tras H3 conviene una prueba corta en una Vita solo para medir velocidad: Vita3K 
 - Los bordes de imagen repiten el último píxel (antes mezclaban con transparente). Sin cambio visible.
 
 Cada recorte se anota aquí con la forma de apagarlo.
+
+## Release 1.0 (29-12-2026)
+Solo herramientas: el VPK lleva código traducido y no puede ser público. El usuario da por cerrados los tramos por debajo de 60 (niveles 7, 10 y 11). Sin probar: mapas 12-16, puntos de control, sonido de oído, L y R.
