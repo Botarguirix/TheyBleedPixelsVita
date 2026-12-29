@@ -20,18 +20,25 @@
 
 ## Release probada en la consola (29-12-2026, .75, 444/222, sin overclock)
 - **v0.1.0 está rota:** compilada con la vitaGL de VitaSDK salen rotos fondos y paredes. El convertidor ya compila vitaGL `ee07531` (`NO_DEBUG=1 NO_SPLASHSCREEN=1`), la misma que se usa aquí.
-- v0.1.1 (en git y en `build/release/`, **sin publicar**): niveles 0-11 con buena imagen. Tramos por debajo de 60: nivel 7 a 58,4 (68 imágenes lentas de 300), 11 a 59,3 (112), 10 con 69 lentas **[CPU-bound en 10 y 11]**.
+- v0.1.1 (publicada): niveles 0-11 con buena imagen. Tramos por debajo de 60: nivel 7 a 58,4 (68 imágenes lentas de 300), 11 a 59,3 (112), 10 con 69 lentas **[CPU-bound en 10 y 11]**.
 - En la .75 quedó instalada la v0.1.1, con tu partida original.
 
-## Para retomar
-- Sonido, velocidad y recorrido de niveles, subidos al repositorio privado.
-- **Siguiente:** tramo del nivel 7 a 60, cargas de nivel más cortas, mapas 12-16, sonido de oído, controles, vídeos (permiso de ffmpeg).
-- Grabación de una partida en el PC: `work/capturas/sonido_prueba.wav`. Falta que el usuario la escuche.
-- Permiso pendiente: descargar ffmpeg para los vídeos (BtbN/FFmpeg-Builds, 163 MB).
-- Turnos: antes de tocar una consola, `../VitaTurnos/turnos.sh` y `vita_reserva.sh`. La consola 75 quedó libre.
-- Sin procesos propios abiertos ni consolas reservadas.
-- Para compilar la Vita: `TBP_VITAGL` = ruta completa de `work/vitagl`. `work/`, `build/` y `artifacts/` solo están en este PC: no borrarlos.
-- Las capturas viejas de `work/run` y `work/play` están en PNG; `compare.py`, `playtest.py` y `sheet.py` usan BMP: repetir la partida para comparar.
+## Para retomar (29-12-2026, checkpoint)
+**Dónde quedó:** release probada y arreglada. Publicada la **v0.1.1** en el repositorio privado (descargada, misma huella); la v0.1.0 queda marcada como rota.
+
+**Probado en la Vita (.75, 444/222, sin overclock):** v0.1.1 del convertidor, niveles 0-11 cargan y se ven bien; vídeos, pantalla de carga y «Control Setup» (con la compilación de desarrollo).
+
+**Falta:**
+- 60 fps fijos en tramos de los niveles 7, 10 y 11 con la release. En la release el recorrido de partículas va traducido (el nativo está en `artifacts/private/particles.h`).
+- Parones de carga y muerte (hasta 0,8 s).
+- Sin ver: mapas 12-16, continuar desde un punto de control, sonido de oído, L y R jugando, transición de página en consola, un vídeo entero, el convertidor en un PC sin las herramientas.
+- `sound.tbs` del convertidor mide lo mismo que el de trabajo y difiere en unos bytes: sin mirar.
+
+**Siguiente paso:** los tramos lentos de los niveles 10 y 11 con la release.
+
+**Consolas:** ninguna reservada (la .75 se soltó en los dos sistemas de turnos; tiene instalada la v0.1.1 y la partida original del usuario). Sin procesos propios abiertos.
+
+**En este PC, no en git (no borrar):** `work/`, `build/`, `artifacts/`. Zips en `build/release/` (los `PERSONAL_*` no se suben). Para compilar la Vita: `TBP_VITAGL` = ruta completa de `work/vitagl`; `TBP_SIN_PRIVADOS=1` compila como la release.
 
 ## Visto en la Vita (consola 75, PCH-1101, 3.65; relojes 444/222/222/166, sin overclock)
 - Antes: Prólogo quieto a 54,4 fps, **[GPU-bound]**: el círculo mágico (efecto de anillo, siempre encendido) hacía pasar la pantalla entera por el programa de todas las distorsiones.
